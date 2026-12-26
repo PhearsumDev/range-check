@@ -68,6 +68,26 @@ check("the preview shows both ends", page.preview.maxText._text .. " to " .. pag
 click("Automatic", nil, page)
 check("and back to automatic", RangeCheckCharDB.barOwn, false)
 
+-- switching between any two styles, in any order, puts everything where it belongs
+local styles = { "arc", "gauge", "ring", "pips" }
+local home = {}
+for _, style in ipairs(styles) do
+  RC.SetIndicator(style); page.preview._scripts.OnUpdate(page.preview, 0.1)
+  home[style] = page.preview._points[1][5]
+end
+for _, from in ipairs(styles) do
+  for _, to in ipairs(styles) do
+    for _, f in ipairs({ page.preview, arc }) do
+      RC.SetIndicator(from); at(22); f._scripts.OnUpdate(f, 0.1)
+      RC.SetIndicator(to); at(22); f._scripts.OnUpdate(f, 0.1)
+      if #f.text._points ~= 1 or #f.unit._points ~= 1 then error(from .. " to " .. to .. ": the distance text lost its place") end
+    end
+    if page.preview._points[1][5] ~= home[to] then error(from .. " to " .. to .. ": the preview moved") end
+  end
+end
+check("all 16 style switches keep the preview and text in place", true)
+RC.SetIndicator("arc")
+
 -- moving the indicator
 RC.SetColorSet("standard"); RC.SetBarOwn(false)
 click("Move it")

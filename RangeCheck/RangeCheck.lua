@@ -771,6 +771,8 @@ local function SetIndicatorFont(f, size, outline)
 end
 
 -- Usual layout: the small "yd" follows the number. (The gauge reverses this.)
+-- Call it once the number has let go of its old place: the gauge hangs the number off
+-- the "yd", and the game refuses to hang two things off each other.
 local function UnitAfterText(f)
     f.unit:ClearAllPoints()
     f.unit:SetPoint("BOTTOMLEFT", f.text, "BOTTOMRIGHT", 2, 2)
@@ -914,8 +916,8 @@ Styles.arc = {
     end,
     PlaceText = function(f)
         SetIndicatorFont(f, 20)
-        UnitAfterText(f)
         CentreText(f, ARC_TOP - ARC_RADIUS + 38) -- inside the curve
+        UnitAfterText(f)
     end,
     Render = function(f, layer, cur, r, g, b)
         local empty = cur <= 0
@@ -1062,8 +1064,8 @@ Styles.ring = {
     end,
     PlaceText = function(f)
         SetIndicatorFont(f, 18)
-        UnitAfterText(f)
         CentreText(f, RING_CENTRE_Y - RING_RADIUS - 44)
+        UnitAfterText(f)
     end,
     Render = function(f, layer, cur, r, g, b)
         local c = math.max(0, math.min(1, cur))

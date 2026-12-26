@@ -38,6 +38,16 @@ local function attackable() return TARGET == "enemy" or TARGET == "corpse" end
 
 -- frames
 frames, objects = {}, {}
+-- Like the game, refuse to anchor something to a thing that's anchored to it.
+local function hangsOn(o, target, seen)
+  if o == target then return true end
+  if type(o) ~= "table" or seen[o] then return false end
+  seen[o] = true
+  for _, p in ipairs(rawget(o, "_points") or {}) do
+    if type(p[2]) == "table" and hangsOn(p[2], target, seen) then return true end
+  end
+  return false
+end
 local function newObj(kind, parent)
   local o = { _scripts = {}, _shown = true, _text = "", _kind = kind, _parent = parent, _points = {}, _h = 0, _w = 0 }
   objects[#objects + 1] = o
@@ -52,7 +62,11 @@ local function newObj(kind, parent)
       SetWidth = function(s, w) s._w = w end,
       GetHeight = function(s) return s._h end, GetWidth = function(s) return s._w end,
       GetStringWidth = function(s) return #s._text * 7 end,
-      SetPoint = function(s, ...) s._points[#s._points + 1] = { ... } end,
+      SetPoint = function(s, ...)
+        local to = select(2, ...)
+        if type(to) == "table" and hangsOn(to, s, {}) then error("SetPoint: cannot anchor to a region dependent on it", 2) end
+        s._points[#s._points + 1] = { ... }
+      end,
       ClearAllPoints = function(s) s._points = {} end,
       GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
       IsVisible = function(s) return s._shown end, IsShown = function(s) return s._shown end,

@@ -157,7 +157,14 @@ local function MakeChoice(page, text, w, h)
     local b = CreateFrame("Button", nil, page, BACKDROP_TEMPLATE)
     b:SetSize(w, h)
     b:SetBackdrop(FLAT_BACKDROP)
-    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b:SetHighlightTexture("Interface\\ChatFrame\\ChatFrameBackground", "ADD")
+    local glow = b:GetHighlightTexture()
+    if glow then -- a faint warm wash, inside the edge
+        glow:ClearAllPoints()
+        glow:SetPoint("TOPLEFT", 3, -3)
+        glow:SetPoint("BOTTOMRIGHT", -3, 3)
+        glow:SetVertexColor(1, 0.82, 0.3, 0.10)
+    end
     b.label = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     b.label:SetText(text)
     return b
