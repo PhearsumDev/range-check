@@ -11,7 +11,7 @@ RangeCheck is a World of Warcraft: Forever addon that marks every action button 
 - **Marked buttons:** out-of-range spells are tinted, bordered, dimmed, or show their range in yards, in any colour you like
 - **"Too close" looks different:** inside a minimum range, like Charge in melee, the button goes grey and shows the range it needs
 - **Range indicator:** an arc, gauge, ring or nameplate marker that fills as you close in. Red when nothing reaches, gold when some spells do, green when they all do
-- **A bar that fits your class:** set the distances it covers, like 10 to 0 yards for melee, or let it work them out
+- **A bar that fits your class:** set its max and min distance, like 10 to 0 yards for melee, or let it work them out
 - **Only the spells you care about:** tick them in a list, or click them on your bars. Handy for melee
 - **Macros:** RangeCheck works out what a macro casts, and follows `[mod]` lines while you hold the key
 - **Custom notches:** mark your own distances, like 8 yd for a Hunter's dead zone

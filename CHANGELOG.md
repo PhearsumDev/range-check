@@ -5,7 +5,7 @@
 **Options**
 
 - **New options panel.** Three tabs instead of four, pictures of every style, and a live preview of the range indicator that you can slide from far to near. Your settings carry over
-- **Choose what the bar covers.** Set the distance where it's empty and where it's full, like 10 to 0 yards for melee. Saved for each character, or leave it on Automatic
+- **Set the bar's max and min distance.** Try 10 to 0 yards for melee, or 40 to 0 for a caster. Saved for each character, or leave it on Automatic
 - **Colours:** Standard, Colour-blind (orange, white and blue) or My own, which now covers all three colours
 - **Show it** always, with a target, or only in combat
 - **Move it** hides the options while you drag the range indicator into place

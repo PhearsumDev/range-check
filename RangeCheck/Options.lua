@@ -513,7 +513,7 @@ end
 -- Where each style sits in the preview box, and how big it can be there.
 local PREVIEW_WIDTH, PREVIEW_HEIGHT = 284, 212
 local PREVIEW_FIT = {
-    arc = { y = -36, most = 1.25 }, gauge = { y = -4, most = 0.82 },
+    arc = { y = -40, most = 1.25 }, gauge = { y = 0, most = 0.82 },
     ring = { y = -6, most = 0.82 }, pips = { y = -66, most = 1.4 },
 }
 
@@ -554,16 +554,16 @@ local function BuildIndicatorTab(page)
     MakeTitle(page, "Distance as", X + 2, -164)
     local markReadout = MakeSegments(page, X, -181, READOUTS, READOUT_INFO, SetReadout)
 
-    MakeTitle(page, "Bar covers", X + 2, -214)
+    MakeTitle(page, "Bar distance", X + 2, -214)
     local markBar = MakeSegments(page, X, -231, { "auto", "own" }, { auto = "Automatic", own = "My own" },
         function(key) SetBarOwn(key == "own") end)
     local far = MakeSlider(page, X + 2, -262, 142, BAR_FAR_MIN, BAR_FAR_MAX, 5,
-        function(value) return "Empty at " .. value .. " yd" end,
+        function(value) return "Max distance: " .. value .. " yd" end,
         function(value) SetBar(value, charDb.barNear) end)
     local near = MakeSlider(page, X + 156, -262, 142, 0, BAR_NEAR_MAX, 1,
-        function(value) return "Full at " .. value .. " yd" end,
+        function(value) return "Min distance: " .. value .. " yd" end,
         function(value) SetBar(charDb.barFar, value) end)
-    local autoNote = MakeNote(page, "From just past your longest spell down to 0. Choose My own to zoom in. Saved for this character.",
+    local autoNote = MakeNote(page, "Runs from just past your longest spell to 0. Choose My own to set the max and min. Saved for this character.",
         X + 2, -264, WIDTH)
 
     local size = MakeSlider(page, X + 2, -298, 142, 60, 200, 5,

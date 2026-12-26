@@ -41,7 +41,7 @@ local SHOW_INFO = { always = "Always", target = "With a target", combat = "In co
 -- Colour sets: "own" is whatever the player picks, kept even while another set is in use.
 local COLOR_SETS = { "standard", "safe", "own" }
 local COLOR_SET_INFO = { standard = "Standard", safe = "Colour-blind", own = "My own" }
--- The indicator's bar, when it isn't automatic: yards at the empty and full ends.
+-- The indicator's bar, when it isn't automatic: its max distance (empty) and min distance (full).
 local BAR_FAR_MIN, BAR_FAR_MAX, BAR_NEAR_MAX, BAR_SHORTEST = 10, 100, 40, 5
 -- How the distance is written.
 local READOUTS = { "within", "band", "estimate" }
@@ -861,7 +861,13 @@ local function ArcXY(f, radius)
     return radius * math.cos(a), ARC_TOP - radius * math.sin(a)
 end
 
+-- Ends: where the preview writes the bar's max and min distance (x, y from the frame's top).
 Styles.arc = {
+    Ends = function()
+        local x1, y1 = ArcXY(0, ARC_RADIUS)
+        local x2, y2 = ArcXY(1, ARC_RADIUS)
+        return x1, y1 + 15, x2, y2 + 15
+    end,
     width = ARC_RADIUS * 2 + 40, height = 110, splitUnit = true,
     Build = function(f, layer)
         local function arcArt(path, sublevel, blend)
@@ -951,6 +957,10 @@ local GAUGE_BOTTOM, GAUGE_LENGTH = 26, 148 -- bottom cap centre above the frame'
 local GAUGE_ART_BOTTOM = GAUGE_BOTTOM - 6 - 48 -- art's bottom edge, relative to the frame's bottom
 
 Styles.gauge = {
+    Ends = function(f)
+        local bottom = GAUGE_BOTTOM - f:GetHeight()
+        return 0, bottom - 16, 0, bottom + GAUGE_LENGTH + 16
+    end,
     width = 150, height = 200, splitUnit = true,
     Build = function(f, layer)
         local function gaugeArt(path, sublevel, blend)
@@ -1018,6 +1028,9 @@ local function RingXY(pos, radius)
 end
 
 Styles.ring = {
+    Ends = function() -- it starts and finishes at the top
+        return 16, RING_CENTRE_Y + RING_RADIUS - 18, -16, RING_CENTRE_Y + RING_RADIUS - 18
+    end,
     width = 190, height = 200, splitUnit = true,
     Build = function(f, layer)
         layer.segments = {}
@@ -1076,6 +1089,9 @@ local PIP_COUNT, PIP_SPACING, PIP_ROW_Y = 5, 24, -14
 local PIP_LINE_Y, PIP_LINE_WIDTH = -30, 120
 
 Styles.pips = {
+    Ends = function()
+        return -PIP_LINE_WIDTH / 2 - 12, PIP_LINE_Y, PIP_LINE_WIDTH / 2 + 12, PIP_LINE_Y
+    end,
     width = 180, height = 56,
     Build = function(f, layer)
         layer.pips = {}
@@ -1591,6 +1607,22 @@ local function UpdatePreview(f, yards, spells)
     f.goalAlpha = 1
     SetGoal(f, RangeToFill(yards, bar), (Judge(previewRanges, not anyFar)), number, prefix, "yd")
     DrawNotches(f, bar, previewRanges)
+
+    -- The bar's two ends, so it's clear what the distance sliders move.
+    if not f.maxText then
+        f.maxText, f.minText = f:CreateFontString(nil, "OVERLAY"), f:CreateFontString(nil, "OVERLAY")
+        for _, text in ipairs({ f.maxText, f.minText }) do
+            text:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+            text:SetTextColor(1, 0.82, 0)
+        end
+    end
+    local x1, y1, x2, y2 = ActiveStyle().Ends(f)
+    f.maxText:ClearAllPoints()
+    f.maxText:SetPoint("CENTER", f, "TOP", x1, y1)
+    f.maxText:SetText(tostring(math.floor(bar.far + 0.5)))
+    f.minText:ClearAllPoints()
+    f.minText:SetPoint("CENTER", f, "TOP", x2, y2)
+    f.minText:SetText(tostring(bar.near))
 end
 
 ---------------------------------------------------------------------------

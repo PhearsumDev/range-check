@@ -23,7 +23,7 @@ An on-screen indicator fills as you close in on your target and tells you how cl
 
 In every style it's **red** when nothing on your bars can reach, **gold** when some spells can, and **green** when everything can. **Gold notches** mark the range of each spell on your action bars.
 
-- **Choose what the bar covers:** set the distance where it's empty and where it's full, like 10 to 0 yards for melee or 40 to 0 for a caster, or leave it on automatic. Saved for each character
+- **Set the bar's max and min distance,** like 10 to 0 yards for melee or 40 to 0 for a caster, or leave it on automatic. Saved for each character
 - Show it only when you have a target (default), only in combat, or at all times. It hides for corpses and for NPCs you can't cast on
 - Target a party or raid member out in the world and it shows their exact distance
 - Prefer a band like 20-25 yd? Choose it under Range Indicator > Distance as

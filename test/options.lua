@@ -60,10 +60,11 @@ check("picking a style brings it back", RangeCheckDB.arcEnabled and RangeCheckDB
 -- the bar's sliders
 click("My own", nil, page)
 check("the bar can be your own", RangeCheckCharDB.barOwn)
-local far = control("Empty at 40 yd", page)
-for _, f in ipairs(frames) do if f._kind == "Slider" and f.caption._text == "Empty at 40 yd" then far = f end end
+local far
+for _, f in ipairs(frames) do if f._kind == "Slider" and f.caption._text == "Max distance: 40 yd" then far = f end end
 far:SetValue(25)
-check("sliding the far end", RangeCheckCharDB.barFar .. " " .. far.caption._text, "25 Empty at 25 yd")
+check("sliding the far end", RangeCheckCharDB.barFar .. " " .. far.caption._text, "25 Max distance: 25 yd")
+check("the preview shows both ends", page.preview.maxText._text .. " to " .. page.preview.minText._text, "25 to 0")
 click("Automatic", nil, page)
 check("and back to automatic", RangeCheckCharDB.barOwn, false)
 
