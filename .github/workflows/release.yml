@@ -1,4 +1,4 @@
-# Publish a release on the website with a new tag like v1.12.0 (or just push the
+# Publish a release on the website with a new tag like v1.13.0 (or just push the
 # tag), and this fills in the notes from the changelog and attaches the zip.
 name: Release
 on:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bash tools/build.sh 1.12.0  ->  RangeCheck-1.12.0.zip and notes.md (that version's changelog)
+# bash tools/build.sh 1.13.0  ->  RangeCheck-1.13.0.zip and notes.md (that version's changelog)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 v="$1"

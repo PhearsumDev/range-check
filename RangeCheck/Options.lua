@@ -1,56 +1,67 @@
 -- RangeCheck options: the panel in Esc > Options > AddOns, picking spells from your
--- bars, and the one-time notice about the estimated distance.
+-- bars, moving the indicator, and the one-time notice about the estimated distance.
 
 local ADDON, RC = ...
 
 local AddNotch = RC.AddNotch
+local ApplyIndicatorStyle = RC.ApplyIndicatorStyle
 local ApplyOutOfRange = RC.ApplyOutOfRange
+local BAR_FAR_MAX = RC.BAR_FAR_MAX
+local BAR_FAR_MIN = RC.BAR_FAR_MIN
+local BAR_NEAR_MAX = RC.BAR_NEAR_MAX
 local ButtonChosen = RC.ButtonChosen
 local ButtonNeedsRange = RC.ButtonNeedsRange
 local ButtonPositionKey = RC.ButtonPositionKey
+local buttons = RC.buttons
 local ButtonSlot = RC.ButtonSlot
 local ButtonSpellId = RC.ButtonSpellId
-local ChangeArcScale = RC.ChangeArcScale
 local ClearDecor = RC.ClearDecor
-local DEFAULT_COLOR = RC.DEFAULT_COLOR
+local COLOR_SET_INFO = RC.COLOR_SET_INFO
+local COLOR_SETS = RC.COLOR_SETS
+local Colors = RC.Colors
+local CreateIndicator = RC.CreateIndicator
 local ICON_PATH = RC.ICON_PATH
-local INDICATORS = RC.INDICATORS
 local INDICATOR_INFO = RC.INDICATOR_INFO
+local INDICATORS = RC.INDICATORS
 local IsLABButton = RC.IsLABButton
-local MAX_CUSTOM_NOTCHES = RC.MAX_CUSTOM_NOTCHES
 local MakeDecor = RC.MakeDecor
+local MAX_CUSTOM_NOTCHES = RC.MAX_CUSTOM_NOTCHES
 local PREVIEW_ICON = RC.PREVIEW_ICON
-local READOUTS = RC.READOUTS
 local READOUT_INFO = RC.READOUT_INFO
+local READOUTS = RC.READOUTS
 local Refresh = RC.Refresh
 local RemoveNotch = RC.RemoveNotch
 local ResetArcPosition = RC.ResetArcPosition
 local ResetToDefaults = RC.ResetToDefaults
-local SAFE_OUT_COLOR = RC.SAFE_OUT_COLOR
-local STYLES = RC.STYLES
-local STYLE_INFO = RC.STYLE_INFO
-local SetColor = RC.SetColor
-local SetColorBlind = RC.SetColorBlind
+local SetArcScale = RC.SetArcScale
+local SetBar = RC.SetBar
+local SetBarOwn = RC.SetBarOwn
+local SetColorSet = RC.SetColorSet
 local SetEnabled = RC.SetEnabled
 local SetIndicator = RC.SetIndicator
 local SetOption = RC.SetOption
+local SetOwnColor = RC.SetOwnColor
 local SetReadout = RC.SetReadout
+local SetShow = RC.SetShow
 local SetStyle = RC.SetStyle
+local SetUnlocked = RC.SetUnlocked
+local SHOW_INFO = RC.SHOW_INFO
+local SHOWS = RC.SHOWS
 local SlotMacroSpells = RC.SlotMacroSpells
 local SpellDetails = RC.SpellDetails
 local SpellHasRangeFn = RC.SpellHasRangeFn
 local SpellKey = RC.SpellKey
+local STYLE_INFO = RC.STYLE_INFO
+local STYLES = RC.STYLES
 local ToggleNotch = RC.ToggleNotch
-local buttons = RC.buttons
+local UpdatePreview = RC.UpdatePreview
 
 local db, charDb -- the settings; filled in once the game has loaded them
 local panel      -- the options panel
 
 ---------------------------------------------------------------------------
--- Options panel widgets
--- Styled after AceGUI (the library Questie and most large addons use for
--- their options), so RangeCheck looks at home next to them: Blizzard option
--- tabs, a centred heading with rules, and bordered groups with gold titles.
+-- Options panel widgets, in the style most large addons use: Blizzard option
+-- tabs over a bordered pane, with gold section titles.
 ---------------------------------------------------------------------------
 
 local PANE_BACKDROP = {
@@ -93,101 +104,145 @@ local function MakeBorder(parent)
     return f
 end
 
--- Centred gold heading with a rule either side ("──── Title ────").
-local function MakeHeading(parent, text, anchor, y)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetHeight(18)
-    f:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, y)
-    f:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", 0, y)
 
-    local label = f:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
-    label:SetPoint("TOP")
-    label:SetPoint("BOTTOM")
-    label:SetText(text)
-
-    for _, side in ipairs({ "left", "right" }) do
-        local line = f:CreateTexture(nil, "BACKGROUND")
-        line:SetHeight(8)
-        line:SetTexture("Interface\\Tooltips\\UI-Tooltip-Border")
-        line:SetTexCoord(0.81, 0.94, 0.5, 1)
-        if side == "left" then
-            line:SetPoint("LEFT", 3, 0)
-            line:SetPoint("RIGHT", label, "LEFT", -5, 0)
-        else
-            line:SetPoint("RIGHT", -3, 0)
-            line:SetPoint("LEFT", label, "RIGHT", 5, 0)
-        end
-    end
-    return f
+-- Gold section title.
+local function MakeTitle(page, text, x, y)
+    local t = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    t:SetPoint("TOPLEFT", x, y)
+    t:SetText(text)
+    return t
 end
 
--- Bordered group with a gold title above it. Returns the outer frame and the
--- inner content frame. Text added through group:Fit() wraps to its column.
-local function MakeGroup(parent, title, height, anchor, y)
-    local g = CreateFrame("Frame", nil, parent)
-    g:SetHeight(height)
-    g:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, y)
-    g:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, y)
-
-    local titleText = g:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    titleText:SetPoint("TOPLEFT", 14, 0)
-    titleText:SetJustifyH("LEFT")
-    titleText:SetText(title)
-
-    local border = MakeBorder(g)
-    border:SetPoint("TOPLEFT", 0, -17)
-    border:SetPoint("BOTTOMRIGHT", -1, 3)
-
-    local content = CreateFrame("Frame", nil, border)
-    content:SetPoint("TOPLEFT", 10, -10)
-    content:SetPoint("BOTTOMRIGHT", -10, 10)
-
-    -- Keep wrapped text inside its column as the panel resizes.
-    local fitted = {}
-    function g:Fit(fs, span, extra)
-        fitted[#fitted + 1] = { fs, span, extra or 0 }
-        fs:SetJustifyH("LEFT")
-    end
-    content:SetScript("OnSizeChanged", function(_, w)
-        for _, item in ipairs(fitted) do
-            local width = (item[2] == "full") and w or (w / 2 - 12)
-            item[1]:SetWidth(math.max(40, width + item[3]))
-        end
-    end)
-
-    g.content = content
-    return g, content
+local function MakeNote(page, text, x, y, width)
+    local t = page:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    t:SetPoint("TOPLEFT", x, y)
+    t:SetWidth(width)
+    t:SetJustifyH("LEFT")
+    t:SetText(text)
+    return t
 end
 
--- Position in a two-column group: column 1 = left half, 2 = right half.
-local function PlaceInColumn(obj, content, column, y)
-    if column == 2 then
-        obj:SetPoint("TOPLEFT", content, "TOP", 6, y)
-    else
-        obj:SetPoint("TOPLEFT", content, "TOPLEFT", 0, y)
-    end
-end
-
--- Checkbox with a label and an optional description underneath, AceGUI style.
-local function MakeCheck(group, text, desc, column, y)
-    local content = group.content
-    local cb = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+-- Checkbox with a clickable label.
+local function MakeCheck(page, text, x, y, onClick)
+    local cb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
     cb:SetSize(24, 24)
-    PlaceInColumn(cb, content, column, y)
-
+    cb:SetPoint("TOPLEFT", x, y)
     cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 0)
     cb.label:SetText(text)
-    cb:SetHitRectInsets(0, -math.max(cb.label:GetStringWidth() + 8, 120), 0, 0) -- label is clickable
-
-    if desc then
-        cb.desc = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        cb.desc:SetPoint("TOPLEFT", cb.label, "BOTTOMLEFT", 0, -2)
-        cb.desc:SetJustifyV("TOP")
-        cb.desc:SetText(desc)
-        group:Fit(cb.desc, "column", -30)
-    end
+    cb:SetHitRectInsets(0, -(cb.label:GetStringWidth() + 8), 0, 0)
+    cb:SetScript("OnClick", function(self) onClick(self:GetChecked() and true or false) end)
     return cb
+end
+
+local FLAT_BACKDROP = {
+    bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+    edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 16, edgeSize = 12,
+    insets = { left = 2, right = 2, top = 2, bottom = 2 },
+}
+
+-- Gold edge and warm background when chosen, plain when not.
+local function PaintChoice(f, on)
+    if on then
+        f:SetBackdropColor(0.20, 0.15, 0.03, 0.9)
+        f:SetBackdropBorderColor(1, 0.82, 0)
+    else
+        f:SetBackdropColor(0.05, 0.05, 0.05, 0.8)
+        f:SetBackdropBorderColor(0.4, 0.4, 0.4)
+    end
+end
+
+local function MakeChoice(page, text, w, h)
+    local b = CreateFrame("Button", nil, page, BACKDROP_TEMPLATE)
+    b:SetSize(w, h)
+    b:SetBackdrop(FLAT_BACKDROP)
+    b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    b.label = b:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    b.label:SetText(text)
+    return b
+end
+
+-- A row of picture tiles, one of which is chosen. draw(tile, key) adds the picture.
+-- Returns a function that marks the chosen one.
+local TILE_WIDTH, TILE_HEIGHT, TILE_GAP = 117, 84, 7
+local function MakeTiles(page, x, y, keys, info, draw, onPick)
+    local tiles = {}
+    for i, key in ipairs(keys) do
+        local tile = MakeChoice(page, info[key].label, TILE_WIDTH, TILE_HEIGHT)
+        tile:SetPoint("TOPLEFT", x + (i - 1) * (TILE_WIDTH + TILE_GAP), y)
+        tile.label:SetPoint("BOTTOM", 0, 7)
+        draw(tile, key)
+        tile:SetScript("OnClick", function() onPick(key) end)
+        tile:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(info[key].label)
+            GameTooltip:AddLine(info[key].desc, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        tile:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        tiles[key] = tile
+    end
+    return function(chosen)
+        for key, tile in pairs(tiles) do PaintChoice(tile, key == chosen) end
+    end
+end
+
+-- A joined-up row of text choices, one of which is chosen.
+local function MakeSegments(page, x, y, keys, labels, onPick)
+    local segments = {}
+    for _, key in ipairs(keys) do
+        local b = MakeChoice(page, labels[key], 60, 24)
+        b:SetWidth(b.label:GetStringWidth() + 24)
+        b.label:SetPoint("CENTER")
+        b:SetPoint("TOPLEFT", x, y)
+        x = x + b:GetWidth() - 2
+        b:SetScript("OnClick", function() onPick(key) end)
+        segments[key] = b
+    end
+    return function(chosen)
+        for key, b in pairs(segments) do PaintChoice(b, key == chosen) end
+    end
+end
+
+-- Slider with a caption that shows the value. Returns the slider; slider:Put(value)
+-- moves it without calling onChange.
+local function MakeSlider(page, x, y, width, low, high, step, caption, onChange)
+    local text = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    text:SetPoint("TOPLEFT", x, y)
+
+    local slider = CreateFrame("Slider", nil, page, BACKDROP_TEMPLATE)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetSize(width, 15)
+    slider:SetPoint("TOPLEFT", x, y - 13)
+    slider:SetHitRectInsets(0, 0, -6, -6)
+    slider:SetBackdrop({
+        bgFile = "Interface\\Buttons\\UI-SliderBar-Background", edgeFile = "Interface\\Buttons\\UI-SliderBar-Border",
+        tile = true, tileSize = 8, edgeSize = 8, insets = { left = 3, right = 3, top = 6, bottom = 6 },
+    })
+    slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+    slider:SetMinMaxValues(low, high)
+    slider:SetValueStep(step)
+    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
+
+    local quiet = false
+    slider:SetScript("OnValueChanged", function(_, value)
+        value = math.floor(value / step + 0.5) * step
+        text:SetText(caption(value))
+        if not quiet and value ~= slider.last then
+            slider.last = value
+            onChange(value)
+        end
+    end)
+    function slider:Put(value)
+        quiet = true
+        self.last = value
+        self:SetValue(value)
+        text:SetText(caption(value))
+        quiet = false
+    end
+    slider.caption = text
+    return slider
 end
 
 local function MakeButton(parent, text, width)
@@ -205,6 +260,86 @@ local function MakeInput(parent, name, width, numeric)
     if numeric then e:SetNumeric(true) end
     e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     return e
+end
+
+-- A fake action button, for the pictures on the Buttons tab.
+local function MakeSampleButton(parent, size)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(size, size)
+
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetPoint("TOPLEFT", -2, 2)
+    bg:SetPoint("BOTTOMRIGHT", 2, -2)
+    bg:SetColorTexture(0, 0, 0, 0.8)
+
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    icon:SetTexture(PREVIEW_ICON)
+    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    return MakeDecor(f, icon, size), f
+end
+
+-- Step out of the options window (to click bars or drag the indicator), and back.
+local function HideOptions()
+    for _, name in ipairs({ "SettingsPanel", "InterfaceOptionsFrame", "GameMenuFrame" }) do
+        local frame = _G[name]
+        if frame and frame:IsShown() then pcall(HideUIPanel, frame) end
+    end
+end
+
+-- The small bar at the top of the screen while the options are out of the way.
+-- Escape or Done finishes.
+local function BuildDoneBar(name, message, onDone)
+    local f = CreateFrame("Frame", name, UIParent, BACKDROP_TEMPLATE)
+    f:SetSize(480, 70)
+    f:SetPoint("TOP", 0, -110)
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetBackdrop(PANE_BACKDROP)
+    f:SetBackdropColor(0.05, 0.04, 0.03, 0.96)
+    f:SetBackdropBorderColor(0.79, 0.64, 0.36)
+    tinsert(UISpecialFrames, name) -- Escape finishes
+
+    local logo = f:CreateTexture(nil, "ARTWORK")
+    logo:SetSize(32, 32)
+    logo:SetPoint("LEFT", 16, 0)
+    logo:SetTexture(ICON_PATH)
+
+    local text = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    text:SetPoint("LEFT", logo, "RIGHT", 12, 0)
+    text:SetPoint("RIGHT", f, "RIGHT", -110, 0)
+    text:SetJustifyH("LEFT")
+    text:SetText(message .. " |cff9d9d9dEscape or Done to finish.|r")
+
+    local done = MakeButton(f, "Done", 80)
+    done:SetPoint("RIGHT", -16, 0)
+    done:SetScript("OnClick", onDone)
+
+    f:Hide() -- before OnHide is set: new frames start shown, and hiding this one means "done"
+    f:SetScript("OnHide", onDone)
+    return f
+end
+
+---------------------------------------------------------------------------
+-- Moving the range indicator: the options step aside while you drag it.
+---------------------------------------------------------------------------
+
+local move = { active = false }
+
+local function EndMoveMode(inCombat)
+    if not move.active then return end
+    move.active = false
+    if move.bar:IsShown() then move.bar:Hide() end
+    SetUnlocked(false)
+    if not inCombat and RangeCheck_OpenOptions then RangeCheck_OpenOptions() end
+end
+
+local function StartMoveMode()
+    HideOptions()
+    move.active = true
+    move.bar = move.bar or BuildDoneBar("RangeCheckMoveBar", "Drag the range indicator to where you want it.",
+        function() EndMoveMode() end)
+    move.bar:Show()
+    SetUnlocked(true)
 end
 
 -- Blizzard options-style tab (the same textures AceGUI's TabGroup uses).
@@ -268,313 +403,317 @@ local function MakeTab(parent, text)
     return tab
 end
 
--- A fake action button for the preview.
-local function MakePreviewButton(parent, size, caption)
-    local f = CreateFrame("Frame", nil, parent)
-    f:SetSize(size, size)
-
-    local bg = f:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", -2, 2)
-    bg:SetPoint("BOTTOMRIGHT", 2, -2)
-    bg:SetColorTexture(0, 0, 0, 0.8)
-
-    local icon = f:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints()
-    icon:SetTexture(PREVIEW_ICON)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-
-    local label = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    label:SetPoint("TOP", f, "BOTTOM", 0, -6)
-    label:SetText(caption)
-
-    return f, MakeDecor(f, icon, size)
-end
-
 ---------------------------------------------------------------------------
--- Options panel tabs
+-- Options panel tabs. Blizzard's options window doesn't scroll and leaves each
+-- tab about 474 px of height and 610 of width; test/options.lua checks they fit.
 ---------------------------------------------------------------------------
 
 local function BuildButtonsTab(page)
-    local heading = MakeHeading(page, "Button Options", page, 0)
+    MakeTitle(page, "Out of range looks like", 2, 0)
+    local samples = {}
+    local markStyle = MakeTiles(page, 0, -18, STYLES, STYLE_INFO, function(tile, key)
+        local decor, f = MakeSampleButton(tile, 36)
+        f:SetPoint("TOP", 0, -14)
+        samples[key] = decor
+    end, SetStyle)
 
-    -- Style: 2 x 2 grid of choices
-    local styleGroup, styleContent = MakeGroup(page, "Out-of-range style", 164, heading, -8)
-    local radios = {}
-    for i, key in ipairs(STYLES) do
-        local info = STYLE_INFO[key]
-        local column = (i % 2 == 1) and 1 or 2
-        local row = math.floor((i - 1) / 2)
-        local cb = MakeCheck(styleGroup, info.label, info.desc, column, -row * 42)
-        cb:SetScript("OnClick", function() SetStyle(key) end)
-        radios[key] = cb
+    MakeTitle(page, "Colours", 2, -118)
+    local markColors = MakeSegments(page, 0, -136, COLOR_SETS, COLOR_SET_INFO, SetColorSet)
+    local swatches = {}
+    for i, spec in ipairs({ { "out", "Out of range" }, { "partial", "Some reach" }, { "full", "All reach" } }) do
+        local which, name = spec[1], spec[2]
+        local swatch = CreateFrame("Button", nil, page)
+        swatch:SetSize(20, 20)
+        swatch:SetPoint("TOPLEFT", (i - 1) * 140 + 2, -170)
+        swatch:SetHitRectInsets(0, -110, 0, 0)
+        local edge = swatch:CreateTexture(nil, "BACKGROUND")
+        edge:SetAllPoints()
+        edge:SetColorTexture(0.8, 0.65, 0.35)
+        swatch.fill = swatch:CreateTexture(nil, "ARTWORK")
+        swatch.fill:SetPoint("TOPLEFT", 2, -2)
+        swatch.fill:SetPoint("BOTTOMRIGHT", -2, 2)
+        local label = swatch:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetPoint("LEFT", swatch, "RIGHT", 7, 0)
+        label:SetText(name)
+        swatch.which = which
+        swatch:SetScript("OnClick", function()
+            local c = Colors()[which]
+            OpenColorPicker(c.r, c.g, c.b, function(r, g, b) SetOwnColor(which, r, g, b) end)
+        end)
+        swatches[which] = swatch
     end
+    MakeNote(page, "Click a colour to change it. The first is used on your buttons, and all three on the range indicator.",
+        2, -198, 600)
 
-    local markClose = MakeCheck(styleGroup, "Show \"too close\" separately",
-        "Grey with the minimum range, e.g. 8+ on Charge in melee.", 1, -84)
-    markClose:SetScript("OnClick", function(self) SetOption("markClose", self:GetChecked()) end)
-
-    -- Colour
-    local colorGroup, colorContent = MakeGroup(page, "Colour", 96, styleGroup, -6)
-
-    local swatch = CreateFrame("Button", nil, colorContent)
-    swatch:SetSize(22, 22)
-    swatch:SetPoint("TOPLEFT", 2, -1)
-    local swatchEdge = swatch:CreateTexture(nil, "BACKGROUND")
-    swatchEdge:SetAllPoints()
-    swatchEdge:SetColorTexture(0.8, 0.65, 0.35)
-    local swatchFill = swatch:CreateTexture(nil, "ARTWORK")
-    swatchFill:SetPoint("TOPLEFT", 2, -2)
-    swatchFill:SetPoint("BOTTOMRIGHT", -2, 2)
-    swatch:SetScript("OnClick", function()
-        local c = db.color
-        OpenColorPicker(c.r, c.g, c.b, SetColor)
-    end)
-
-    local swatchLabel = colorContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    swatchLabel:SetPoint("LEFT", swatch, "RIGHT", 8, 0)
-    swatchLabel:SetText("Out-of-range colour")
-
-    local resetColor = MakeButton(colorContent, "Reset", 80)
-    resetColor:SetPoint("LEFT", swatchLabel, "RIGHT", 14, 0)
-    resetColor:SetScript("OnClick", function()
-        local c = db.colorBlind and SAFE_OUT_COLOR or DEFAULT_COLOR
-        SetColor(c.r, c.g, c.b)
-    end)
-
-    local colorBlind = MakeCheck(colorGroup, "Colour-blind friendly", nil, 2, 0)
-    colorBlind:SetScript("OnClick", function(self) SetColorBlind(self:GetChecked()) end)
-
-    local colorDesc = colorContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    colorDesc:SetPoint("TOPLEFT", swatch, "BOTTOMLEFT", 0, -8)
-    colorDesc:SetText("Click the swatch to change it. Used on buttons, and by the range indicator when nothing reaches. Colour-blind friendly swaps red, gold and green for orange, white and blue.")
-    colorGroup:Fit(colorDesc, "full")
-
-    -- Preview
-    local previewGroup, previewContent = MakeGroup(page, "Preview", 104, colorGroup, -6)
-    local inBtn, inDecor = MakePreviewButton(previewContent, 40, "In range")
-    inBtn:SetPoint("TOPLEFT", 30, -4)
-    local outBtn, outDecor = MakePreviewButton(previewContent, 40, "Out of range")
-    outBtn:SetPoint("LEFT", inBtn, "RIGHT", 90, 0)
-
-    local closeBtn, closeDecor = MakePreviewButton(previewContent, 40, "Too close")
-    closeBtn:SetPoint("LEFT", outBtn, "RIGHT", 90, 0)
+    MakeTitle(page, "Too close", 2, -232)
+    local closeDecor, closeFrame = MakeSampleButton(page, 36)
+    closeFrame:SetPoint("TOPLEFT", 4, -254)
+    local markClose = MakeCheck(page, "Show \"too close\" in grey, with the range the spell needs", 52, -260,
+        function(on) SetOption("markClose", on) end)
+    MakeNote(page, "For spells with a minimum range, like Charge when you're in melee. Off, they count as out of range.",
+        80, -284, 510)
 
     return function()
-        for key, cb in pairs(radios) do cb:SetChecked(db.style == key) end
+        markStyle(db.style)
+        markColors(db.colorSet)
+        for which, swatch in pairs(swatches) do
+            local c = Colors()[which]
+            swatch.fill:SetColorTexture(c.r, c.g, c.b)
+        end
+        for key, decor in pairs(samples) do
+            ClearDecor(decor)
+            ApplyOutOfRange(decor, 30, nil, key)
+        end
         markClose:SetChecked(db.markClose)
-        colorBlind:SetChecked(db.colorBlind)
-        swatchFill:SetColorTexture(db.color.r, db.color.g, db.color.b)
-        ClearDecor(inDecor)
-        ClearDecor(outDecor)
+        markClose:SetEnabled(db.style ~= "off")
         ClearDecor(closeDecor)
-        ApplyOutOfRange(outDecor, 30)
         ApplyOutOfRange(closeDecor, 25, db.markClose and 8 or nil)
     end
 end
 
-local function BuildArcTab(page)
-    local heading = MakeHeading(page, "Range Indicator Options", page, 0)
-
-    -- Style: 2 x 2 grid of choices
-    local styleGroup = MakeGroup(page, "Indicator style", 120, heading, -8)
-    local styleRadios = {}
-    for i, key in ipairs(INDICATORS) do
-        local info = INDICATOR_INFO[key]
-        local column = (i % 2 == 1) and 1 or 2
-        local row = math.floor((i - 1) / 2)
-        local cb = MakeCheck(styleGroup, info.label, info.desc, column, -row * 42)
-        cb:SetScript("OnClick", function() SetIndicator(key) end)
-        styleRadios[key] = cb
+-- Pictures for the indicator tiles, cut from the same artwork the indicator uses.
+-- Art coordinates are in the drawn size (half the texture's pixels).
+local MEDIA = "Interface\\AddOns\\RangeCheck\\Media\\"
+local function DrawIndicatorTile(tile, key)
+    tile.tinted = {}
+    local function art(file, w, h, l, r, t, b, x, y, tint, rotation)
+        local tex = tile:CreateTexture(nil, "ARTWORK", nil, tint and 2 or 1)
+        tex:SetTexture(MEDIA .. file)
+        tex:SetSize(w, h)
+        tex:SetTexCoord(l, r, t, b)
+        tex:SetPoint("CENTER", tile, "TOP", x, y)
+        if rotation and tex.SetRotation then tex:SetRotation(rotation) end
+        if tint then tile.tinted[#tile.tinted + 1] = tex end
+        return tex
     end
-
-    -- Display
-    local displayGroup, displayContent = MakeGroup(page, "Display", 200, styleGroup, -6)
-
-    local arcShow = MakeCheck(displayGroup, "Show range indicator",
-        "Fills as you close in on your target and shows the distance in yards.", 1, 0)
-    arcShow:SetScript("OnClick", function(self) SetOption("arcEnabled", self:GetChecked()) end)
-
-    local arcUnlock = MakeCheck(displayGroup, "Unlock to move",
-        "Shows it so you can drag it into place. Nameplate style uses this spot when nameplates are off.", 2, 0)
-    arcUnlock:SetScript("OnClick", function(self) SetOption("arcUnlocked", self:GetChecked()) end)
-
-    local targetOnly = MakeCheck(displayGroup, "Only show with a target",
-        "Turn off to keep it on screen at all times, even with nothing targeted.", 1, -50)
-    targetOnly:SetScript("OnClick", function(self) SetOption("targetOnly", self:GetChecked()) end)
-
-    local combatOnly = MakeCheck(displayGroup, "Only show in combat",
-        "Hides it whenever you're not fighting.", 2, -50)
-    combatOnly:SetScript("OnClick", function(self) SetOption("combatOnly", self:GetChecked()) end)
-
-    -- How the distance is written: three choices on one row
-    local readoutLabel = displayContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    readoutLabel:SetPoint("TOPLEFT", 0, -108)
-    readoutLabel:SetText("Distance as")
-    local readouts = {}
-    for i, key in ipairs(READOUTS) do
-        local cb = MakeCheck(displayGroup, READOUT_INFO[key], nil, 1, 0)
-        cb:ClearAllPoints()
-        cb:SetPoint("TOPLEFT", 100 + (i - 1) * 130, -102)
-        cb:SetHitRectInsets(0, -96, 0, 0)
-        cb:SetScript("OnClick", function() SetReadout(key) end)
-        readouts[key] = cb
-    end
-
-    local sizeLabel = displayContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    PlaceInColumn(sizeLabel, displayContent, 1, -140)
-    sizeLabel:SetText("Size")
-
-    local smaller = MakeButton(displayContent, "-", 26)
-    smaller:SetPoint("LEFT", sizeLabel, "LEFT", 44, 0)
-    smaller:SetScript("OnClick", function() ChangeArcScale(-0.1) end)
-
-    local sizeValue = displayContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    sizeValue:SetPoint("LEFT", smaller, "RIGHT", 4, 0)
-    sizeValue:SetWidth(50)
-
-    local bigger = MakeButton(displayContent, "+", 26)
-    bigger:SetPoint("LEFT", sizeValue, "RIGHT", 4, 0)
-    bigger:SetScript("OnClick", function() ChangeArcScale(0.1) end)
-
-    local resetPos = MakeButton(displayContent, "Reset position", 130)
-    PlaceInColumn(resetPos, displayContent, 2, -134)
-    resetPos:SetScript("OnClick", ResetArcPosition)
-
-    -- Notches
-    local notchGroup = MakeGroup(page, "Notches", 90, displayGroup, -6)
-
-    local autoNotches = MakeCheck(notchGroup, "Mark spells on my bars",
-        "Gold notches at the range of each spell on your action bars.", 1, 0)
-    autoNotches:SetScript("OnClick", function(self) SetOption("autoNotches", self:GetChecked()) end)
-
-    local notchLabels = MakeCheck(notchGroup, "Show notch labels",
-        "Prints each notch's label or distance beside it.", 2, 0)
-    notchLabels:SetScript("OnClick", function(self) SetOption("notchLabels", self:GetChecked()) end)
-
-    return function()
-        for key, cb in pairs(styleRadios) do cb:SetChecked(db.indicator == key) end
-        arcShow:SetChecked(db.arcEnabled)
-        arcUnlock:SetChecked(db.arcUnlocked)
-        targetOnly:SetChecked(db.targetOnly)
-        targetOnly:SetEnabled(db.arcEnabled)
-        combatOnly:SetChecked(db.combatOnly)
-        combatOnly:SetEnabled(db.arcEnabled)
-        for key, cb in pairs(readouts) do
-            cb:SetChecked(db.readout == key)
-            cb:SetEnabled(db.arcEnabled)
+    if key == "arc" then
+        art("arc_track", 96, 42, 0.16, 0.84, 0.24, 0.84, 0, -34)
+        art("arc_fill", 48, 42, 0.16, 0.50, 0.24, 0.84, -24, -34, true)
+    elseif key == "gauge" then
+        art("gauge_track", 14, 54, 0.28, 0.72, 0.16, 0.84, 0, -34)
+        art("gauge_fill", 14, 30, 0.28, 0.72, 0.46, 0.84, 0, -46, true)
+    elseif key == "ring" then
+        for i = 0, 4 do
+            local rotation = -math.rad(i * 72)
+            art("ring_track", 60, 60, 0, 1, 0, 1, 0, -34, false, rotation)
+            if i < 3 then art("ring_fill", 60, 60, 0, 1, 0, 1, 0, -34, true, rotation) end
         end
-        arcUnlock:SetEnabled(db.arcEnabled)
-        sizeValue:SetText(math.floor(db.arcScale * 100 + 0.5) .. "%")
-        autoNotches:SetChecked(db.autoNotches)
-        notchLabels:SetChecked(db.notchLabels)
+    elseif key == "pips" then
+        for i = 1, 5 do
+            local pip = art("chevron", 15, 15, 0, 1, 0, 1, (i - 3) * 19, -34, i <= 3)
+            if i > 3 then pip:SetVertexColor(0.23, 0.18, 0.13) end
+        end
+    else
+        local dash = tile:CreateFontString(nil, "ARTWORK", "GameFontDisableLarge")
+        dash:SetPoint("CENTER", tile, "TOP", 0, -34)
+        dash:SetText("-")
     end
 end
 
-local function BuildNotchesTab(page)
-    local heading = MakeHeading(page, "Custom Notches", page, 0)
+-- Where each style sits in the preview box, and how big it can be there.
+local PREVIEW_WIDTH, PREVIEW_HEIGHT = 284, 212
+local PREVIEW_FIT = {
+    arc = { y = -36, most = 1.25 }, gauge = { y = -4, most = 0.82 },
+    ring = { y = -6, most = 0.82 }, pips = { y = -66, most = 1.4 },
+}
 
-    -- Add a notch
-    local addGroup, addContent = MakeGroup(page, "Add a notch", 128, heading, -8)
+local SpellsOnBars -- defined below
 
-    local addDesc = addContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    addDesc:SetPoint("TOPLEFT", 0, 0)
-    addDesc:SetText("Mark distances that matter to you, like 20 yd for Fire Blast or 8 yd for a Hunter's dead zone. Cream notches on the range indicator are yours. Saved for this character only.")
-    addGroup:Fit(addDesc, "full")
+local function BuildIndicatorTab(page)
+    local keys, info = { "off" }, { off = { label = "Off", desc = "No range indicator" } }
+    for _, key in ipairs(INDICATORS) do keys[#keys + 1] = key; info[key] = INDICATOR_INFO[key] end
+    MakeTitle(page, "Style", 2, 0)
+    local tiles = {}
+    local markStyle = MakeTiles(page, 0, -18, keys, info, function(tile, key)
+        DrawIndicatorTile(tile, key)
+        tiles[key] = tile
+    end, SetIndicator)
 
-    local yardsTitle = addContent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    yardsTitle:SetPoint("TOPLEFT", 0, -38)
-    yardsTitle:SetText("Yards")
+    -- Live preview: the real indicator, at whatever distance you slide to.
+    MakeTitle(page, "Live preview", 2, -114)
+    local box = CreateFrame("Frame", nil, page, BACKDROP_TEMPLATE)
+    box:SetSize(PREVIEW_WIDTH, PREVIEW_HEIGHT)
+    box:SetPoint("TOPLEFT", 0, -131)
+    box:SetBackdrop(FLAT_BACKDROP)
+    box:SetBackdropColor(0.13, 0.17, 0.11, 0.95)
+    box:SetBackdropBorderColor(0.4, 0.4, 0.4)
+    local preview = CreateIndicator(box)
+    page.preview = preview
+    local previewYards, previewSpells = 23, {}
+    local function drawPreview() UpdatePreview(preview, previewYards, previewSpells) end
+    -- Slides far to near, the same way the bar fills.
+    local distance = MakeSlider(box, 12, -176, PREVIEW_WIDTH - 24, 0, 50, 1,
+        function(value) return "Target at " .. (50 - value) .. " yd" end,
+        function(value) previewYards = 50 - value; drawPreview() end)
+    page.distance = distance
 
-    local labelTitle = addContent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    labelTitle:SetPoint("TOPLEFT", 72, -38)
-    labelTitle:SetText("Label (optional)")
+    -- Right-hand column
+    local X, WIDTH = 304, 300
+    MakeTitle(page, "Show it", X + 2, -114)
+    local markShow = MakeSegments(page, X, -131, SHOWS, SHOW_INFO, SetShow)
+    MakeTitle(page, "Distance as", X + 2, -164)
+    local markReadout = MakeSegments(page, X, -181, READOUTS, READOUT_INFO, SetReadout)
 
-    local yardsBox = MakeInput(addContent, "RangeCheckNotchYards", 44, true)
-    yardsBox:SetPoint("TOPLEFT", 6, -52)
+    MakeTitle(page, "Bar covers", X + 2, -214)
+    local markBar = MakeSegments(page, X, -231, { "auto", "own" }, { auto = "Automatic", own = "My own" },
+        function(key) SetBarOwn(key == "own") end)
+    local far = MakeSlider(page, X + 2, -262, 142, BAR_FAR_MIN, BAR_FAR_MAX, 5,
+        function(value) return "Empty at " .. value .. " yd" end,
+        function(value) SetBar(value, charDb.barNear) end)
+    local near = MakeSlider(page, X + 156, -262, 142, 0, BAR_NEAR_MAX, 1,
+        function(value) return "Full at " .. value .. " yd" end,
+        function(value) SetBar(charDb.barFar, value) end)
+    local autoNote = MakeNote(page, "From just past your longest spell down to 0. Choose My own to zoom in. Saved for this character.",
+        X + 2, -264, WIDTH)
 
-    local labelBox = MakeInput(addContent, "RangeCheckNotchLabel", 200, false)
-    labelBox:SetPoint("TOPLEFT", 78, -52)
+    local size = MakeSlider(page, X + 2, -298, 142, 60, 200, 5,
+        function(value) return "Size " .. value .. "%" end,
+        function(value) SetArcScale(value / 100) end)
+    local moveButton = MakeButton(page, "Move it", 80)
+    moveButton:SetPoint("TOPLEFT", X + 156, -307)
+    moveButton:SetScript("OnClick", StartMoveMode)
+    local resetButton = MakeButton(page, "Reset", 60)
+    resetButton:SetPoint("LEFT", moveButton, "RIGHT", 2, 0)
+    resetButton:SetScript("OnClick", ResetArcPosition)
 
-    local addBtn = MakeButton(addContent, "Add", 80)
-    addBtn:SetPoint("LEFT", labelBox, "RIGHT", 14, 0)
+    -- Notches
+    MakeTitle(page, "Notches", 2, -356)
+    local autoNotches = MakeCheck(page, "Ranges of my spells", 0, -372, function(on) SetOption("autoNotches", on) end)
+    local notchLabels = MakeCheck(page, "Labels", 190, -372, function(on) SetOption("notchLabels", on) end)
+    MakeNote(page, "Click one of yours to hide or show it.", 290, -378, 300)
 
-    local errorText = addContent:CreateFontString(nil, "ARTWORK", "GameFontRedSmall")
-    errorText:SetPoint("LEFT", addBtn, "RIGHT", 12, 0)
-    errorText:SetJustifyH("LEFT")
+    -- Your own notches, as chips: click to switch on or off, x to remove.
+    local CHIP_WIDTH, CHIPS_PER_ROW = 148, 4
+    local function place(f, slot)
+        local column, row = (slot - 1) % CHIPS_PER_ROW, math.floor((slot - 1) / CHIPS_PER_ROW)
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", column * (CHIP_WIDTH + 5), -402 - row * 25)
+    end
+    local chips = {}
+    for i = 1, MAX_CUSTOM_NOTCHES do
+        local chip = MakeChoice(page, "", CHIP_WIDTH, 23)
+        chip.label:SetPoint("LEFT", 9, 0)
+        chip.label:SetPoint("RIGHT", -22, 0)
+        chip.label:SetJustifyH("LEFT")
+        chip.label:SetWordWrap(false)
+        chip:SetScript("OnClick", function() ToggleNotch(i, not charDb.notches[i].on) end)
+        chip.remove = CreateFrame("Button", nil, chip)
+        chip.remove:SetSize(20, 21)
+        chip.remove:SetPoint("RIGHT", -2, 0)
+        chip.remove:SetNormalFontObject(GameFontNormalSmall)
+        chip.remove:SetHighlightFontObject(GameFontHighlightSmall)
+        chip.remove:SetText("x")
+        chip.remove:SetScript("OnClick", function() RemoveNotch(i) end)
+        place(chip, i)
+        chips[i] = chip
+    end
 
+    -- Adding one: a small box over the notch area.
+    local add = CreateFrame("Frame", nil, page, BACKDROP_TEMPLATE)
+    add:SetSize(604, 84)
+    add:SetPoint("TOPLEFT", 0, -372)
+    add:SetFrameLevel(page:GetFrameLevel() + 20)
+    add:EnableMouse(true)
+    add:SetBackdrop(FLAT_BACKDROP)
+    add:SetBackdropColor(0.08, 0.07, 0.05, 1)
+    add:SetBackdropBorderColor(0.79, 0.64, 0.36)
+    add:Hide()
+    page.add = add
+    local yardsTitle = MakeTitle(add, "Yards", 14, -12)
+    MakeTitle(add, "Label (optional)", 86, -12)
+    local yardsBox = MakeInput(add, "RangeCheckNotchYards", 44, true)
+    yardsBox:SetPoint("TOPLEFT", 20, -30)
+    local labelBox = MakeInput(add, "RangeCheckNotchLabel", 190, false)
+    labelBox:SetPoint("TOPLEFT", 92, -30)
+    local errorText = add:CreateFontString(nil, "ARTWORK", "GameFontRedSmall")
+    errorText:SetPoint("TOPLEFT", 14, -60)
+    local function closeAdd()
+        yardsBox:SetText("")
+        labelBox:SetText("")
+        errorText:SetText("")
+        yardsBox:ClearFocus()
+        labelBox:ClearFocus()
+        add:Hide()
+    end
     local function submit()
         local err = AddNotch(yardsBox:GetText(), strtrim(labelBox:GetText() or ""))
         errorText:SetText(err or "")
-        if not err then
-            yardsBox:SetText("")
-            labelBox:SetText("")
-            yardsBox:ClearFocus()
-            labelBox:ClearFocus()
-        end
+        if not err then closeAdd() end
     end
-    addBtn:SetScript("OnClick", submit)
-    yardsBox:SetScript("OnEnterPressed", submit)
-    labelBox:SetScript("OnEnterPressed", submit)
+    local confirm = MakeButton(add, "Add", 80)
+    confirm:SetPoint("LEFT", labelBox, "RIGHT", 14, 0)
+    confirm:SetScript("OnClick", submit)
+    local cancel = MakeButton(add, "Cancel", 80)
+    cancel:SetPoint("LEFT", confirm, "RIGHT", 6, 0)
+    cancel:SetScript("OnClick", closeAdd)
+    for _, box2 in ipairs({ yardsBox, labelBox }) do
+        box2:SetScript("OnEnterPressed", submit)
+        box2:SetScript("OnEscapePressed", closeAdd)
+    end
     yardsBox:SetScript("OnTabPressed", function() labelBox:SetFocus() end)
     labelBox:SetScript("OnTabPressed", function() yardsBox:SetFocus() end)
     yardsBox:SetScript("OnTextChanged", function() errorText:SetText("") end)
 
-    -- Your notches
-    local listGroup, listContent = MakeGroup(page, "Your notches", MAX_CUSTOM_NOTCHES * 26 + 40, addGroup, -6)
-
-    local emptyText = listContent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    emptyText:SetPoint("TOPLEFT", 2, -4)
-    emptyText:SetText("No custom notches yet.")
-
-    local rows = {}
-    for i = 1, MAX_CUSTOM_NOTCHES do
-        local row = CreateFrame("Frame", nil, listContent)
-        row:SetHeight(26)
-        row:SetPoint("TOPLEFT", 0, -(i - 1) * 26)
-        row:SetPoint("TOPRIGHT", 0, -(i - 1) * 26)
-
-        local stripe = row:CreateTexture(nil, "BACKGROUND")
-        stripe:SetAllPoints()
-        stripe:SetColorTexture(1, 1, 1, (i % 2 == 1) and 0.04 or 0)
-
-        row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
-        row.check:SetSize(22, 22)
-        row.check:SetPoint("LEFT", 2, 0)
-        row.check:SetScript("OnClick", function(self) ToggleNotch(i, self:GetChecked()) end)
-
-        row.yards = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        row.yards:SetPoint("LEFT", row.check, "RIGHT", 6, 0)
-        row.yards:SetWidth(54)
-        row.yards:SetJustifyH("LEFT")
-
-        row.remove = MakeButton(row, "Remove", 80)
-        row.remove:SetPoint("RIGHT", -2, 0)
-        row.remove:SetScript("OnClick", function() RemoveNotch(i) end)
-
-        row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        row.label:SetPoint("LEFT", row.yards, "RIGHT", 6, 0)
-        row.label:SetPoint("RIGHT", row.remove, "LEFT", -10, 0)
-        row.label:SetJustifyH("LEFT")
-        row.label:SetWordWrap(false)
-
-        rows[i] = row
-    end
+    local addButton = MakeButton(page, "Add your own", 110)
+    addButton:SetScript("OnClick", function()
+        add:Show()
+        yardsBox:SetFocus()
+    end)
 
     return function()
+        local on = db.arcEnabled
+        markStyle(on and db.indicator or "off")
+        local green = Colors().full
+        for _, tile in pairs(tiles) do
+            for _, tex in ipairs(tile.tinted) do tex:SetVertexColor(green.r, green.g, green.b) end
+        end
+        markShow(db.show)
+        markReadout(db.readout)
+        markBar(charDb.barOwn and "own" or "auto")
+        far:Put(charDb.barFar)
+        near:Put(charDb.barNear)
+        for _, slider in ipairs({ far, near }) do
+            slider:SetShown(charDb.barOwn)
+            slider.caption:SetShown(charDb.barOwn)
+        end
+        autoNote:SetShown(not charDb.barOwn)
+        size:Put(math.floor(db.arcScale * 100 + 0.5))
+        moveButton:SetEnabled(on)
+        autoNotches:SetChecked(db.autoNotches)
+        notchLabels:SetChecked(db.notchLabels)
+
         local notches = charDb.notches
-        for i, row in ipairs(rows) do
+        for i, chip in ipairs(chips) do
             local notch = notches[i]
+            chip:SetShown(notch ~= nil)
             if notch then
-                row.check:SetChecked(notch.on)
-                row.yards:SetText(notch.yards .. " yd")
-                row.label:SetText(notch.label ~= "" and notch.label or "|cff808080(no label)|r")
-                row:Show()
-            else
-                row:Hide()
+                chip.label:SetText(notch.yards .. " yd" .. (notch.label ~= "" and "  " .. notch.label or ""))
+                chip.label:SetAlpha(notch.on and 1 or 0.4)
+                PaintChoice(chip, notch.on)
             end
         end
-        emptyText:SetShown(#notches == 0)
-        addBtn:SetEnabled(#notches < MAX_CUSTOM_NOTCHES)
+        addButton:SetShown(#notches < MAX_CUSTOM_NOTCHES)
+        if #notches < MAX_CUSTOM_NOTCHES then place(addButton, #notches + 1) end
+
+        -- The spells the indicator would be judging; a typical set if there are none.
+        wipe(previewSpells)
+        for _, spell in ipairs(SpellsOnBars()) do
+            if spell.maxR >= 0 and (charDb.spellMode ~= "chosen" or charDb.chosenSpells[spell.key]) then
+                previewSpells[#previewSpells + 1] = spell
+            end
+        end
+        if #previewSpells == 0 then
+            for _, maxR in ipairs({ 0, 20, 30 }) do previewSpells[#previewSpells + 1] = { minR = 0, maxR = maxR } end
+        end
+        local fit = PREVIEW_FIT[db.indicator]
+        ApplyIndicatorStyle(preview)
+        local scale = math.min(db.arcScale, fit.most)
+        preview:SetScale(scale)
+        preview:ClearAllPoints()
+        preview:SetPoint("TOP", box, "TOP", 0, fit.y / scale)
+        preview:SetShown(on)
+        distance:Put(50 - previewYards)
+        drawPreview()
     end
 end
 
@@ -684,36 +823,6 @@ local function GetOverlay(i)
     return o
 end
 
-local function BuildPickBar()
-    local f = CreateFrame("Frame", "RangeCheckPickBar", UIParent, BACKDROP_TEMPLATE)
-    f:SetSize(480, 70)
-    f:SetPoint("TOP", 0, -110)
-    f:SetFrameStrata("FULLSCREEN_DIALOG")
-    f:SetBackdrop(PANE_BACKDROP)
-    f:SetBackdropColor(0.05, 0.04, 0.03, 0.96)
-    f:SetBackdropBorderColor(0.79, 0.64, 0.36)
-    tinsert(UISpecialFrames, "RangeCheckPickBar") -- Escape finishes
-
-    local logo = f:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(32, 32)
-    logo:SetPoint("LEFT", 16, 0)
-    logo:SetTexture(ICON_PATH)
-
-    local text = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    text:SetPoint("LEFT", logo, "RIGHT", 12, 0)
-    text:SetPoint("RIGHT", f, "RIGHT", -110, 0)
-    text:SetJustifyH("LEFT")
-    text:SetText("Click your action buttons to choose what RangeCheck checks. |cff9d9d9dEscape or Done to finish.|r")
-
-    local done = MakeButton(f, "Done", 80)
-    done:SetPoint("RIGHT", -16, 0)
-    done:SetScript("OnClick", function() EndPickMode() end)
-
-    f:Hide() -- before OnHide is set: new frames start shown, and hiding this one ends picking
-    f:SetScript("OnHide", function() if pick.active then EndPickMode() end end)
-    return f
-end
-
 local function StartPickMode()
     if InCombatLockdown() then
         print("|cffff4040RangeCheck|r: you can't pick spells during combat.")
@@ -723,11 +832,7 @@ local function StartPickMode()
         charDb.spellMode = "chosen"
         print("|cffff4040RangeCheck|r: switched to \"Only spells I choose\".")
     end
-    -- Get the options window out of the way so the bars can be clicked.
-    for _, name in ipairs({ "SettingsPanel", "InterfaceOptionsFrame", "GameMenuFrame" }) do
-        local frame = _G[name]
-        if frame and frame:IsShown() then pcall(HideUIPanel, frame) end
-    end
+    HideOptions()
 
     pick.active = true
     local n = 0
@@ -746,7 +851,8 @@ local function StartPickMode()
     end
     for i = n + 1, #pick.overlays do pick.overlays[i]:Hide() end
 
-    pick.bar = pick.bar or BuildPickBar()
+    pick.bar = pick.bar or BuildDoneBar("RangeCheckPickBar",
+        "Click your action buttons to choose what RangeCheck checks.", function() if pick.active then EndPickMode() end end)
     pick.bar:Show()
     Refresh()
 end
@@ -772,12 +878,10 @@ function EndPickMode(inCombat)
     end
 end
 
-local SPELL_ROWS, SPELL_COLUMNS = 7, 2 -- as many rows as fit in Blizzard's options window
-
 -- Every range-checked spell currently on your bars, one entry per spell name,
 -- plus anything you've picked (even spells the game says have no range) and
 -- picked buttons that hold no spell.
-local function SpellsOnBars()
+function SpellsOnBars()
     local list, seen = {}, {}
     local function add(name, icon, minR, maxR)
         local key = SpellKey(name)
@@ -836,64 +940,56 @@ local function RangeText(entry)
     return entry.maxR .. " yd"
 end
 
+local SPELL_ROWS, SPELL_COLUMNS = 9, 2 -- as many rows as fit in Blizzard's options window
+
 local function BuildSpellsTab(page)
-    local heading = MakeHeading(page, "Spell Options", page, 0)
+    MakeTitle(page, "Check", 2, 0)
+    local markMode = MakeSegments(page, 0, -18, { "all", "chosen" },
+        { all = "All spells", chosen = "Only spells I choose" }, function(key) charDb.spellMode = key; Refresh() end)
+    local allNote = MakeNote(page, "Every spell on your bars that has a range is checked. If you only care about a few " ..
+        "of them, which is common for melee, choose \"Only spells I choose\". Saved for this character.", 2, -56, 590)
 
-    -- Mode
-    local modeGroup, modeContent = MakeGroup(page, "Range checks apply to", 164, heading, -8)
-    local allSpells = MakeCheck(modeGroup, "All spells",
-        "Every range-checked spell on your bars. The default.", 1, 0)
-    local chosenOnly = MakeCheck(modeGroup, "Only spells I choose",
-        "Just the spells you tick below. Handy for melee. Saved for this character.", 2, 0)
-    allSpells:SetScript("OnClick", function() charDb.spellMode = "all"; Refresh() end)
-    chosenOnly:SetScript("OnClick", function() charDb.spellMode = "chosen"; Refresh() end)
+    -- Everything below only shows when you're choosing.
+    local chooser = CreateFrame("Frame", nil, page)
+    chooser:SetAllPoints()
+    page.chooser = chooser
 
-    local pickButton = MakeButton(modeContent, "Pick from my bars", 170)
-    PlaceInColumn(pickButton, modeContent, 1, -64)
+    local pickButton = MakeButton(chooser, "Pick from my bars", 150)
+    pickButton:SetPoint("TOPLEFT", 0, -54)
     pickButton:SetScript("OnClick", StartPickMode)
-    local pickNote = modeContent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    pickNote:SetPoint("LEFT", pickButton, "RIGHT", 12, 0)
-    pickNote:SetText("Click the buttons on your bars to add or remove them, or tick spells below.")
-    modeGroup:Fit(pickNote, "full", -190)
+    MakeNote(chooser, "Click the buttons on your bars, or tick spells below.", 162, -59, 430)
 
-    local markAll = MakeCheck(modeGroup, "Still mark every button (your choices only steer the range indicator)", nil, 1, -94)
-    markAll:SetScript("OnClick", function(self)
-        charDb.markAll = self:GetChecked() and true or false
-        Refresh()
-    end)
+    local markAll = MakeCheck(chooser, "Still mark every button (your choices only steer the range indicator)", 0, -84,
+        function(on) charDb.markAll = on; Refresh() end)
 
-    -- The list
+    MakeTitle(chooser, "Spells on your bars", 2, -122)
+    local countText = chooser:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    countText:SetPoint("TOPRIGHT", -6, -123)
+    MakeNote(chooser, "Every rank counts, and so do the spells in your macros. Spells on stance or form bars " ..
+        "appear when you switch to them.", 2, -140, 590)
+
+    local empty = MakeNote(chooser, "No range-checked spells found on your bars.", 2, -172, 590)
+
     local perPage = SPELL_ROWS * SPELL_COLUMNS
-    local listGroup, listContent = MakeGroup(page, "Spells on your bars", SPELL_ROWS * 26 + 82, modeGroup, -6)
-
-    local hint = listContent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    hint:SetPoint("TOPLEFT", 0, 0)
-    hint:SetJustifyV("TOP")
-    listGroup:Fit(hint, "full")
-
-    local empty = listContent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    empty:SetPoint("TOPLEFT", 2, -34)
-    empty:SetText("No range-checked spells found on your bars.")
-
     local pageIndex, entries = 1, {}
     local rows = {}
     for i = 1, perPage do
-        local column = ((i - 1) % SPELL_COLUMNS) + 1
-        local row = math.floor((i - 1) / SPELL_COLUMNS)
-        local cb = CreateFrame("CheckButton", nil, listContent, "UICheckButtonTemplate")
-        cb:SetSize(22, 22)
-        PlaceInColumn(cb, listContent, column, -30 - row * 26)
-        cb:SetHitRectInsets(0, -180, 0, 0)
+        local column, row = (i - 1) % SPELL_COLUMNS, math.floor((i - 1) / SPELL_COLUMNS)
+        local cb = CreateFrame("CheckButton", nil, chooser, "UICheckButtonTemplate")
+        cb:SetSize(24, 24)
+        cb:SetPoint("TOPLEFT", column * 304, -170 - row * 27)
+        cb:SetHitRectInsets(0, -260, 0, 0)
 
-        cb.icon = listContent:CreateTexture(nil, "ARTWORK")
-        cb.icon:SetSize(18, 18)
+        cb.icon = cb:CreateTexture(nil, "ARTWORK")
+        cb.icon:SetSize(19, 19)
         cb.icon:SetPoint("LEFT", cb, "RIGHT", 2, 0)
         cb.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 
-        cb.label = listContent:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        cb.label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         cb.label:SetPoint("LEFT", cb.icon, "RIGHT", 6, 0)
+        cb.label:SetWidth(240)
+        cb.label:SetJustifyH("LEFT")
         cb.label:SetWordWrap(false)
-        listGroup:Fit(cb.label, "column", -56)
 
         cb:SetScript("OnClick", function(self)
             local entry = self.entry
@@ -905,31 +1001,22 @@ local function BuildSpellsTab(page)
         rows[i] = cb
     end
 
-    local prev = MakeButton(listContent, "<", 28)
-    prev:SetPoint("BOTTOMLEFT", 0, 0)
-    local pageText = listContent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    local prev = MakeButton(chooser, "<", 28)
+    prev:SetPoint("TOPLEFT", 0, -422)
+    local pageText = chooser:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     pageText:SetPoint("LEFT", prev, "RIGHT", 8, 0)
-    local nextBtn = MakeButton(listContent, ">", 28)
+    local nextBtn = MakeButton(chooser, ">", 28)
     nextBtn:SetPoint("LEFT", pageText, "RIGHT", 8, 0)
     prev:SetScript("OnClick", function() pageIndex = pageIndex - 1; Refresh() end)
     nextBtn:SetScript("OnClick", function() pageIndex = pageIndex + 1; Refresh() end)
 
-    local countText = listContent:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    countText:SetPoint("BOTTOMRIGHT", 0, 6)
-
     return function()
         local choosing = charDb.spellMode == "chosen"
-        allSpells:SetChecked(not choosing)
-        chosenOnly:SetChecked(choosing)
+        markMode(charDb.spellMode)
+        allNote:SetShown(not choosing)
+        chooser:SetShown(choosing)
+        if not choosing then return end
         markAll:SetChecked(charDb.markAll)
-        markAll:SetEnabled(choosing)
-
-        if choosing then
-            hint:SetText("Tick each spell you want range-checked. Spells are matched by name, so every rank counts. " ..
-                "Spells on stance or form bars you're not using right now appear when you switch to them.")
-        else
-            hint:SetText("Switch to \"Only spells I choose\" above to pick spells one at a time.")
-        end
 
         entries = SpellsOnBars()
         local pages = math.max(1, math.ceil(#entries / perPage))
@@ -937,21 +1024,12 @@ local function BuildSpellsTab(page)
         for i, cb in ipairs(rows) do
             local entry = entries[(pageIndex - 1) * perPage + i]
             cb.entry = entry
+            cb:SetShown(entry ~= nil)
             if entry then
                 cb.icon:SetTexture(entry.icon)
-                cb.icon:SetDesaturated(not choosing)
                 cb.label:SetText(entry.name .. "  |cff9d9d9d" .. RangeText(entry) .. "|r")
-                cb.label:SetTextColor(choosing and 1 or 0.5, choosing and 1 or 0.5, choosing and 1 or 0.5)
                 local store = entry.isPosition and charDb.chosenSlots or charDb.chosenSpells
                 cb:SetChecked(store[entry.key] == true)
-                cb:SetEnabled(choosing)
-                cb:Show()
-                cb.icon:Show()
-                cb.label:Show()
-            else
-                cb:Hide()
-                cb.icon:Hide()
-                cb.label:Hide()
             end
         end
         empty:SetShown(#entries == 0)
@@ -964,10 +1042,10 @@ local function BuildSpellsTab(page)
         nextBtn:SetEnabled(pageIndex < pages)
         pageText:SetText("Page " .. pageIndex .. " of " .. pages)
 
-        local chosenCount = 0
-        for _ in pairs(charDb.chosenSpells) do chosenCount = chosenCount + 1 end
-        for _ in pairs(charDb.chosenSlots) do chosenCount = chosenCount + 1 end
-        countText:SetText(choosing and (chosenCount .. " chosen") or "")
+        local count = 0
+        for _ in pairs(charDb.chosenSpells) do count = count + 1 end
+        for _ in pairs(charDb.chosenSlots) do count = count + 1 end
+        countText:SetText(count .. " chosen")
     end
 end
 
@@ -983,7 +1061,7 @@ local function BuildPanel()
 
     local sub = p:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
-    sub:SetText("Marks action buttons whose spell can't reach your current target.")
+    sub:SetText("Marks spells that can't reach your target, and shows how far away it is.")
 
     local enable = CreateFrame("CheckButton", nil, p, "UICheckButtonTemplate")
     enable:SetSize(24, 24)
@@ -1008,8 +1086,9 @@ local function BuildPanel()
     content:SetPoint("BOTTOMRIGHT", -12, 12)
 
     local tabs, pages, refreshers = {}, {}, {}
-    local tabNames = { "Buttons", "Range Indicator", "Custom Notches", "Spells" }
-    local builders = { BuildButtonsTab, BuildArcTab, BuildNotchesTab, BuildSpellsTab }
+    local tabNames = { "Buttons", "Range Indicator", "Spells" }
+    local builders = { BuildButtonsTab, BuildIndicatorTab, BuildSpellsTab }
+    p.pages = pages
 
     local function SelectTab(index)
         for i = 1, #tabs do
@@ -1180,5 +1259,12 @@ local function AfterCombat()
     end
 end
 
-RC.RegisterPanel, RC.OpenPanel, RC.EndPickMode = RegisterPanel, OpenPanel, EndPickMode
+-- Combat starting: put the overlays away and lock the indicator.
+local function CombatStarted()
+    EndPickMode(true)
+    EndMoveMode(true)
+end
+
+RC.CombatStarted = CombatStarted
+RC.RegisterPanel, RC.OpenPanel = RegisterPanel, OpenPanel
 RC.ShowNotice, RC.AfterCombat = ShowNotice, AfterCombat

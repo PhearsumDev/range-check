@@ -11,10 +11,12 @@ RangeCheck is a World of Warcraft: Forever addon that marks every action button 
 - **Marked buttons:** out-of-range spells are tinted, bordered, dimmed, or show their range in yards, in any colour you like
 - **"Too close" looks different:** inside a minimum range, like Charge in melee, the button goes grey and shows the range it needs
 - **Range indicator:** an arc, gauge, ring or nameplate marker that fills as you close in. Red when nothing reaches, gold when some spells do, green when they all do
+- **A bar that fits your class:** set the distances it covers, like 10 to 0 yards for melee, or let it work them out
 - **Only the spells you care about:** tick them in a list, or click them on your bars. Handy for melee
 - **Macros:** RangeCheck works out what a macro casts, and follows `[mod]` lines while you hold the key
 - **Custom notches:** mark your own distances, like 8 yd for a Hunter's dead zone
-- **Colour-blind friendly colours**
+- **Your colours:** standard, colour-blind friendly, or your own
+- **Live preview:** see every change in the options, at any distance
 - **Works with your bars:** Blizzard's own, Bartender4, Dominos and ElvUI
 
 ## Installing
@@ -29,6 +31,7 @@ There's nothing to set up. The options are in Esc > Options > AddOns > RangeChec
 | Command | What it does |
 | --- | --- |
 | `/rangecheck` | open the options |
+| `/rangecheck on`, `off` | switch RangeCheck on or off |
 | `/rangecheck tint`, `border`, `dim`, `range` | how out-of-range buttons look |
 | `/rangecheck arc`, `gauge`, `ring`, `nameplate` | the range indicator's style |
 | `/rangecheck debug` | what RangeCheck sees right now, for bug reports |
@@ -52,7 +55,7 @@ The addon is in `RangeCheck/`:
 | File | What's in it |
 | --- | --- |
 | `RangeCheck.lua` | reading your bars and macros, range checks, marking buttons, and the range indicator |
-| `Options.lua` | the options tabs, and picking spells from your bars |
+| `Options.lua` | the options tabs and preview, picking spells from your bars, and moving the indicator |
 | `Events.lua` | starting up, the regular check, and the commands |
 | `Libs/` | LibStub and LibRangeCheck-3.0, by their own authors. LibRangeCheck has one small change so it copes with target info the game hides in dungeons |
 

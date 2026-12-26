@@ -10,7 +10,7 @@ FILES = [l.strip() for l in (ADDON / "RangeCheck.toc").read_text(encoding="utf-8
          if l.strip().endswith(".lua") and not l.startswith("Libs")]
 GAME = (ROOT / "test/game.lua").read_text(encoding="utf-8")
 failed = passed = 0
-for suite in ("ranges", "targets", "spells", "options"):
+for suite in ("ranges", "targets", "spells", "options", "upgrade"):
     for masks in (True, False):  # with and without the game's texture masks
         L = lua.LuaRuntime(unpack_returned_tuples=True)
         src = GAME + "\n" + (ROOT / f"test/{suite}.lua").read_text(encoding="utf-8") + '\nreturn table.concat(out, "\\n")'

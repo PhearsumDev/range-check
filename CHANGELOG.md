@@ -1,20 +1,33 @@
 # Changelog
 
-## 1.12.0
+## 1.13.0
 
-- **"Too close" has its own look.** Charge and Throw no longer sit red for the whole fight: inside a spell's minimum range the button goes grey and shows the range it needs, like "8+". Red now only means "too far"
-- **One clear distance.** The range indicator says "within 25 yd" instead of "20-25 yd", and "45+ yd" instead of "45-100 yd". Prefer the old look, or the live estimate? Pick one under Range Indicator > Distance as
-- **Real distances for your group.** Target a party or raid member out in the world and it shows the exact yards. The game doesn't allow this for enemies, or inside dungeons, raids and battlegrounds
-- The range indicator hides for corpses, for yourself and for NPCs you can't cast on, and there's a new **Only show in combat** option
-- New **Colour-blind friendly** option: orange, white and blue instead of red, gold and green
-- New option on the Spells tab: **Still mark every button**, so your chosen spells only steer the range indicator
-- The distance is now white, so it's easier to read
-- Fixed "Pick from my bars" closing itself the first time you used it
-- Fixed the Spells tab running past the bottom of the options window
-- Fixed macros not listing a spell you'd just learned until you reloaded
+**Options**
+
+- **New options panel.** Three tabs instead of four, pictures of every style, and a live preview of the range indicator that you can slide from far to near. Your settings carry over
+- **Choose what the bar covers.** Set the distance where it's empty and where it's full, like 10 to 0 yards for melee. Saved for each character, or leave it on Automatic
+- **Colours:** Standard, Colour-blind (orange, white and blue) or My own, which now covers all three colours
+- **Show it** always, with a target, or only in combat
+- **Move it** hides the options while you drag the range indicator into place
+- Buttons can be left alone with **Off**, if you only want the range indicator
+- **Still mark every button** (Spells tab): your chosen spells only steer the range indicator
+
+**In game**
+
+- **"Too close" has its own look.** Inside a spell's minimum range, like Charge in melee, the button goes grey and shows the range it needs, like "8+". Red now only means "too far"
+- **One clear distance:** "within 25 yd" instead of "20-25 yd", and "45+ yd" instead of "45-100 yd". You can switch back under Distance as
+- **Real distances for your group.** Target a party or raid member out in the world and you get the exact yards. The game doesn't allow this for enemies, or in dungeons, raids and battlegrounds
+- The range indicator hides for corpses, for yourself and for NPCs you can't cast on
 - Far less work in the background, and almost none with nothing targeted
-- `/rangecheck debug` prints what RangeCheck sees, for bug reports
-- This version adds new files, so restart the game after updating. `/reload` isn't enough
+- `/rangecheck debug` prints what RangeCheck sees, for bug reports, and `/rangecheck off` and `on` switch it off and on
+
+**Fixes**
+
+- "Pick from my bars" closed itself the first time you used it
+- The Spells tab ran past the bottom of the options window
+- Macros didn't list a spell you'd just learned until you reloaded
+
+This version adds new files, so restart the game after updating. `/reload` isn't enough.
 
 ## 1.11.0
 

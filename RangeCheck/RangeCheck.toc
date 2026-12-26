@@ -1,8 +1,8 @@
 ## Interface: 11509, 16001, 120105, 120107
 ## Title: RangeCheck
-## Notes: Marks action buttons whose spell can't reach your current target.
+## Notes: Marks spells that can't reach your target, and shows how far away it is. Type /rangecheck.
 ## Author: Nick
-## Version: 1.12.0
+## Version: 1.13.0
 ## IconTexture: Interface\AddOns\RangeCheck\Media\icon
 ## AddonCompartmentFunc: RangeCheck_OpenOptions
 ## OptionalDeps: Bartender4, Dominos, ElvUI

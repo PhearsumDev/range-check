@@ -8,6 +8,7 @@ Stop casting into thin air. RangeCheck marks every action button whose spell can
 - **Border**: a coloured glow around the button, icon left untouched
 - **Dim**: the icon greys out and fades
 - **Range**: the icon greys out and shows the spell's max range in yards, so you know how far to close
+- **Off**: buttons are left alone, if you only want the range indicator
 
 Inside a spell's **minimum range**, like Charge in melee, the button goes grey and shows the range it needs ("8+"). Your out-of-range colour only ever means "too far".
 
@@ -22,11 +23,12 @@ An on-screen indicator fills as you close in on your target and tells you how cl
 
 In every style it's **red** when nothing on your bars can reach, **gold** when some spells can, and **green** when everything can. **Gold notches** mark the range of each spell on your action bars.
 
+- **Choose what the bar covers:** set the distance where it's empty and where it's full, like 10 to 0 yards for melee or 40 to 0 for a caster, or leave it on automatic. Saved for each character
 - Show it only when you have a target (default), only in combat, or at all times. It hides for corpses and for NPCs you can't cast on
 - Target a party or raid member out in the world and it shows their exact distance
 - Prefer a band like 20-25 yd? Choose it under Range Indicator > Distance as
 - **Live estimate (beta, optional):** a number like ~23 yd that counts down as you move. Usually within a yard or two. Turn it on under Range Indicator > Distance as
-- Move it, resize it or turn it off from the options panel
+- See it live in the options at any distance, then resize it or drag it anywhere
 
 ## Custom notches
 
@@ -44,10 +46,10 @@ Macros work too. RangeCheck reads which spell a macro casts, and modifier macros
 
 ## Options
 
-Everything is set up in **Esc > Options > AddOns > RangeCheck**, laid out in four tabs (Buttons, Range Indicator, Custom Notches, Spells). No commands to learn.
+Everything is set up in **Esc > Options > AddOns > RangeCheck**, in three tabs (Buttons, Range Indicator, Spells). No commands to learn.
 
-- Live preview of your chosen button style
-- Pick your own out-of-range colour, or switch on the colour-blind friendly set (orange, white and blue)
+- Pictures of every style, and a live preview you can slide from far to near
+- Three colour sets: standard, colour-blind friendly (orange, white and blue), or your own
 - Turn RangeCheck on or off without disabling the addon
 
 Prefer typing? `/rangecheck` opens the options, `/rangecheck tint` (or `border`, `dim`, `range`) switches the button style, and `/rangecheck arc` (or `gauge`, `ring`, `nameplate`) switches the range indicator.

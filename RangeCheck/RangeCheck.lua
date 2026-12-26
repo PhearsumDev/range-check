@@ -26,14 +26,23 @@ local UPDATE_INTERVAL = 0.1 -- seconds between range checks
 local MELEE_RANGE = 5       -- spells that report 0 max range are melee
 local MAX_CUSTOM_NOTCHES = 8
 
-local STYLES = { "tint", "border", "dim", "range" }
+local STYLES = { "off", "tint", "border", "dim", "range" }
 local STYLE_INFO = {
+    off    = { label = "Off",    desc = "Buttons are left alone" },
     tint   = { label = "Tint",   desc = "Icon turns your chosen colour" },
     border = { label = "Border", desc = "Coloured glow around the button" },
     dim    = { label = "Dim",    desc = "Icon greys out and fades" },
     range  = { label = "Range",  desc = "Greyed icon showing the spell's max range" },
 }
 -- Range indicator styles (drawn in the "Range indicator" section below).
+-- When the range indicator shows.
+local SHOWS = { "always", "target", "combat" }
+local SHOW_INFO = { always = "Always", target = "With a target", combat = "In combat" }
+-- Colour sets: "own" is whatever the player picks, kept even while another set is in use.
+local COLOR_SETS = { "standard", "safe", "own" }
+local COLOR_SET_INFO = { standard = "Standard", safe = "Colour-blind", own = "My own" }
+-- The indicator's bar, when it isn't automatic: yards at the empty and full ends.
+local BAR_FAR_MIN, BAR_FAR_MAX, BAR_NEAR_MAX, BAR_SHORTEST = 10, 100, 40, 5
 -- How the distance is written.
 local READOUTS = { "within", "band", "estimate" }
 local READOUT_INFO = { within = "Within 25", band = "20-25", estimate = "~23 (beta)" }
@@ -52,10 +61,13 @@ local CUSTOM_COLOR  = { r = 0.95, g = 0.90, b = 0.80 } -- cream: your own notche
 local IDLE_COLOR    = { r = 0.62, g = 0.56, b = 0.46 } -- muted: shown with no target
 local NEUTRAL_COLOR = { r = 0.62, g = 0.72, b = 0.84 } -- cool grey: nothing on your bars can be checked against the target
 local CLOSE_COLOR   = { r = 0.55, g = 0.78, b = 1.00 } -- pale blue: too close (inside a minimum range)
--- Colour-blind friendly set: orange / white / blue stay apart with every common kind of colour blindness.
-local SAFE_OUT_COLOR     = { r = 0.96, g = 0.45, b = 0.08 }
-local SAFE_PARTIAL_COLOR = { r = 0.95, g = 0.93, b = 0.88 }
-local SAFE_FULL_COLOR    = { r = 0.16, g = 0.55, b = 0.95 }
+-- out: nothing reaches (and out-of-range buttons); partial: some reach; full: everything reaches.
+-- The colour-blind set stays apart with every common kind of colour blindness.
+local PALETTES = {
+    standard = { out = DEFAULT_COLOR, partial = PARTIAL_COLOR, full = FULL_COLOR },
+    safe = { out = { r = 0.96, g = 0.45, b = 0.08 }, partial = { r = 0.95, g = 0.93, b = 0.88 },
+             full = { r = 0.16, g = 0.55, b = 0.95 } },
+}
 local DEFAULT_ARC_POS = { "CENTER", "CENTER", 0, -150 }
 
 -- Default Blizzard bars. Bars that don't exist on this client are skipped.
@@ -86,12 +98,14 @@ local RangeLib = LibStub and LibStub("LibRangeCheck-3.0", true)
 
 local function CopyColor(c) return { r = c.r, g = c.g, b = c.b } end
 
+-- The three colours in use.
+local function Colors() return PALETTES[db.colorSet] or db.ownColors end
+
 local function LoadSettings()
     RangeCheckDB = RangeCheckDB or {}
     db = RangeCheckDB
     if db.enabled == nil then db.enabled = true end
     if not STYLE_INFO[db.style] then db.style = "tint" end
-    if type(db.color) ~= "table" then db.color = CopyColor(DEFAULT_COLOR) end
     if db.arcEnabled == nil then db.arcEnabled = true end
     db.arcUnlocked = false -- always start locked
     if type(db.arcScale) ~= "number" then db.arcScale = 1 end
@@ -99,10 +113,23 @@ local function LoadSettings()
     if db.autoNotches == nil then db.autoNotches = true end
     if db.notchLabels == nil then db.notchLabels = true end
     if not INDICATOR_INFO[db.indicator] then db.indicator = "arc" end
-    if db.targetOnly == nil then db.targetOnly = true end
-    if db.combatOnly == nil then db.combatOnly = false end
+    -- Up to 1.12.0, when to show it was two switches.
+    if not SHOW_INFO[db.show] then
+        db.show = (db.combatOnly and "combat") or (db.targetOnly == false and "always") or "target"
+    end
+    db.targetOnly, db.combatOnly = nil, nil
     if db.markClose == nil then db.markClose = true end
-    if db.colorBlind == nil then db.colorBlind = false end
+    -- Up to 1.12.0, only the out-of-range colour could be changed.
+    if type(db.ownColors) ~= "table" then
+        local old = not db.colorBlind and type(db.color) == "table" and type(db.color.r) == "number" and db.color or DEFAULT_COLOR
+        db.ownColors = { out = CopyColor(old), partial = CopyColor(PARTIAL_COLOR), full = CopyColor(FULL_COLOR) }
+        if not COLOR_SET_INFO[db.colorSet] and
+            (math.abs(old.r - DEFAULT_COLOR.r) + math.abs(old.g - DEFAULT_COLOR.g) + math.abs(old.b - DEFAULT_COLOR.b)) > 0.03 then
+            db.colorSet = "own"
+        end
+    end
+    if not COLOR_SET_INFO[db.colorSet] then db.colorSet = db.colorBlind and "safe" or "standard" end
+    db.color, db.colorBlind = nil, nil
     -- Before 1.12.0 the beta estimate was its own on/off switch.
     if not READOUT_INFO[db.readout] then db.readout = db.estimateBeta and "estimate" or "within" end
     db.estimateYards, db.estimateBeta = nil, nil
@@ -112,6 +139,10 @@ local function LoadSettings()
     RC.db, RC.charDb = db, charDb
     if type(charDb.notches) ~= "table" then charDb.notches = {} end
     if charDb.spellMode ~= "chosen" then charDb.spellMode = "all" end
+    if type(charDb.barFar) ~= "number" or type(charDb.barNear) ~= "number" then
+        charDb.barFar, charDb.barNear = 40, 0
+        charDb.barOwn = false
+    end
     if charDb.markAll == nil then charDb.markAll = false end -- "chosen" mode: still mark every button
     if type(charDb.chosenSpells) ~= "table" then charDb.chosenSpells = {} end
     if type(charDb.chosenSlots) ~= "table" then charDb.chosenSlots = {} end -- picked buttons that hold no spell
@@ -569,10 +600,12 @@ local function ClearDecor(d, button)
 end
 
 -- closeRange: set when you're too close, to the spell's minimum range in yards.
-local function ApplyOutOfRange(d, yards, closeRange)
+-- style: which look to draw; the player's choice unless given.
+local function ApplyOutOfRange(d, yards, closeRange, style)
     if not d.icon then return end
     applying = true
-    local c = db.color
+    style = style or db.style
+    local c = Colors().out
     if closeRange then
         -- Too close is its own thing: quiet grey with the range it starts working at,
         -- so the out-of-range colour only ever means "too far".
@@ -584,18 +617,18 @@ local function ApplyOutOfRange(d, yards, closeRange)
         d.text:SetText(closeRange .. "+")
         d.text:Show()
 
-    elseif db.style == "tint" then
+    elseif style == "tint" then
         d.icon:SetVertexColor(c.r, c.g, c.b)
 
-    elseif db.style == "border" then
+    elseif style == "border" then
         d.border:SetVertexColor(c.r, c.g, c.b)
         d.border:Show()
 
-    elseif db.style == "dim" then
+    elseif style == "dim" then
         d.icon:SetDesaturated(true)
         d.icon:SetAlpha(0.35)
 
-    elseif db.style == "range" then
+    elseif style == "range" then
         d.icon:SetDesaturated(true)
         d.icon:SetVertexColor(0.6, 0.6, 0.6)
         d.text:SetTextColor(c.r, c.g, c.b)
@@ -1092,13 +1125,16 @@ Styles.pips = {
 
 local function ActiveStyle() return Styles[db.indicator] or Styles.arc end
 
-local function CreateArc()
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetFrameStrata("LOW")
-    f:SetMovable(true)
-    f:SetClampedToScreen(true)
-    f:RegisterForDrag("LeftButton")
-    f:EnableMouse(false)
+-- The on-screen indicator, or (with a parent) the preview in the options.
+local function CreateIndicator(parent)
+    local f = CreateFrame("Frame", nil, parent or UIParent)
+    if not parent then
+        f:SetFrameStrata("LOW")
+        f:SetMovable(true)
+        f:SetClampedToScreen(true)
+        f:RegisterForDrag("LeftButton")
+        f:EnableMouse(false)
+    end
     f:SetAlpha(0)
 
     f.bg = f:CreateTexture(nil, "BACKGROUND")
@@ -1133,12 +1169,14 @@ local function CreateArc()
     f.r, f.g, f.b = DEFAULT_COLOR.r, DEFAULT_COLOR.g, DEFAULT_COLOR.b
     f.goalR, f.goalG, f.goalB = f.r, f.g, f.b
 
-    f:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    f:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint()
-        db.arcPos = { point, relPoint, x, y }
-    end)
+    if not parent then
+        f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+        f:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local point, _, relPoint, x, y = self:GetPoint()
+            db.arcPos = { point, relPoint, x, y }
+        end)
+    end
 
     f:SetScript("OnUpdate", function(self, dt)
         local k = math.min(1, dt * 8)
@@ -1165,8 +1203,8 @@ local function CreateArc()
     return f
 end
 
-local function HideTicks(from)
-    local layer = arc.layers[db.indicator] or arc.layers.arc
+local function HideTicks(f, from)
+    local layer = f.layers[db.indicator] or f.layers.arc
     for i = from, MAX_TICKS do
         layer.ticks[i]:Hide()
         layer.ticks[i].label:Hide()
@@ -1174,16 +1212,15 @@ local function HideTicks(from)
 end
 
 -- Show the chosen style's layer and size the frame to it.
-local function ApplyIndicatorStyle()
-    if not arc then return end
-    for key, layer in pairs(arc.layers) do
+local function ApplyIndicatorStyle(f)
+    for key, layer in pairs(f.layers) do
         layer:SetShown(key == db.indicator)
     end
     local style = ActiveStyle()
-    arc:SetSize(style.width, style.height)
-    style.PlaceText(arc)
-    arc.label = nil -- lay the text out again for this style
-    HideTicks(1)
+    f:SetSize(style.width, style.height)
+    style.PlaceText(f)
+    f.label = nil -- lay the text out again for this style
+    HideTicks(f, 1)
 end
 
 local function PlaceArc()
@@ -1215,64 +1252,78 @@ local function AnchorToNameplate()
     end
 end
 
--- Fill amount for a distance: further away sits nearer the empty end.
-local function RangeToFill(r, far) return math.max(0.04, math.min(1, 1 - r / far)) end
-
--- number is the big text; prefix ("within") and unit ("yd") are optional small words around it.
-local function SetArcGoal(fill, color, number, prefix, unit)
-    arc.goal = fill
-    arc.goalR, arc.goalG, arc.goalB = color.r, color.g, color.b
-    local label = (prefix and prefix .. " " or "") .. number .. (unit and " " .. unit or "")
-    if arc.label == label then return end
-    arc.label = label
-    local style = ActiveStyle()
-    if style.splitUnit then
-        arc.text:SetText(number)
-        arc.prefix:SetText(prefix or "")
-        arc.unit:SetText(unit or "")
-    else
-        arc.text:SetText(label)
-    end
-    arc.prefix:SetShown(style.splitUnit and prefix ~= nil or false)
-    arc.unit:SetShown(style.splitUnit and unit ~= nil or false)
-    style.PlaceText(arc)
+-- Fill amount for a distance: empty at the far end of the bar, full at the near end.
+local function RangeToFill(r, bar)
+    return math.max(0.04, math.min(1, (bar.far - r) / (bar.far - bar.near)))
 end
 
-local function ShowTick(i, fill, color, label)
-    local layer = arc.layers[db.indicator] or arc.layers.arc
+-- number is the big text; prefix ("within") and unit ("yd") are optional small words around it.
+local function SetGoal(f, fill, color, number, prefix, unit)
+    f.goal = fill
+    f.goalR, f.goalG, f.goalB = color.r, color.g, color.b
+    local label = (prefix and prefix .. " " or "") .. number .. (unit and " " .. unit or "")
+    if f.label == label then return end
+    f.label = label
+    local style = ActiveStyle()
+    if style.splitUnit then
+        f.text:SetText(number)
+        f.prefix:SetText(prefix or "")
+        f.unit:SetText(unit or "")
+    else
+        f.text:SetText(label)
+    end
+    f.prefix:SetShown(style.splitUnit and prefix ~= nil or false)
+    f.unit:SetShown(style.splitUnit and unit ~= nil or false)
+    style.PlaceText(f)
+end
+
+local function ShowTick(f, i, fill, color, label)
+    local layer = f.layers[db.indicator] or f.layers.arc
     local t = layer.ticks[i]
     t:SetVertexColor(color.r, color.g, color.b, 0.9)
-    ActiveStyle().Tick(arc, t, fill, color, label)
+    ActiveStyle().Tick(f, t, fill, color, label)
     t:Show()
 end
 
--- Draw the notches: gold for spells on your bars, cream for your own.
-local function DrawNotches(far)
+-- Draw the notches: gold for the given spell ranges, cream for your own. Ones past
+-- either end of the bar are left out.
+local function DrawNotches(f, bar, ranges)
     local n = 0
+    local function onBar(yards) return yards <= bar.far and yards >= bar.near end
     if db.autoNotches then
-        for r in pairs(probes) do
+        for r in pairs(ranges) do
             if n >= MAX_TICKS - MAX_CUSTOM_NOTCHES then break end
-            n = n + 1
-            ShowTick(n, RangeToFill(r, far), PARTIAL_COLOR, tostring(r))
+            if onBar(r) then
+                n = n + 1
+                ShowTick(f, n, RangeToFill(r, bar), PARTIAL_COLOR, tostring(r))
+            end
         end
     end
     for _, notch in ipairs(charDb.notches) do
-        if notch.on then
+        if notch.on and onBar(notch.yards) then
             n = n + 1
             local label = (notch.label and notch.label ~= "") and notch.label or tostring(notch.yards)
-            ShowTick(n, RangeToFill(notch.yards, far), CUSTOM_COLOR, label)
+            ShowTick(f, n, RangeToFill(notch.yards, bar), CUSTOM_COLOR, label)
         end
     end
-    HideTicks(n + 1)
+    HideTicks(f, n + 1)
 end
 
--- Longest distance the indicator needs to show: your spells and your custom notches.
-local function ArcScale(maxSpellRange)
-    local longest = math.max(maxSpellRange or 0, 40)
+-- The distances the bar covers: the player's own, or a little further than the
+-- longest spell or notch.
+local ownBar, autoBar = {}, { near = 0 }
+local function Bar(ranges)
+    if charDb.barOwn then
+        ownBar.far, ownBar.near = charDb.barFar, charDb.barNear
+        return ownBar
+    end
+    local longest = 40
+    for r in pairs(ranges) do if r > longest then longest = r end end
     for _, notch in ipairs(charDb.notches) do
         if notch.on and notch.yards > longest then longest = notch.yards end
     end
-    return longest * 1.2
+    autoBar.far = longest * 1.2
+    return autoBar
 end
 
 ---------------------------------------------------------------------------
@@ -1400,9 +1451,52 @@ end
 -- An open-ended or very wide band ("45-100") only really says "at least 45".
 local function OpenEnded(minR, maxR) return not maxR or (minR >= 40 and maxR - minR > 10) end
 
-local function Palette()
-    if db.colorBlind then return SAFE_PARTIAL_COLOR, SAFE_FULL_COLOR end
-    return PARTIAL_COLOR, FULL_COLOR
+-- What a set of range checks adds up to. ranges: range in yards -> reaches?
+-- Returns the colour, how many ranges there are, the longest, the shortest that
+-- reaches, and the longest that doesn't (short of that).
+local function Judge(ranges, allClose)
+    local longest, upper, count, anyIn = 0, nil, 0, false
+    for r, inRange in pairs(ranges) do
+        count = count + 1
+        if r > longest then longest = r end
+        if inRange then
+            anyIn = true
+            if not upper or r < upper then upper = r end
+        end
+    end
+    -- Everything reaches, ignoring spells that are only out of range because you're
+    -- too close (a minimum range, like Charge in melee): if a shorter-range spell
+    -- reaches, a longer one saying "out of range" must be a minimum-range miss.
+    local allIn = true
+    local lower -- the closest spell that's still out of range
+    for r, inRange in pairs(ranges) do
+        if not inRange then
+            if not (upper and upper < r) then allIn = false end
+            if (not upper or r < upper) and (not lower or r > lower) then lower = r end
+        end
+    end
+
+    local colors, color = Colors(), nil
+    if count == 0 then
+        color = NEUTRAL_COLOR -- nothing to judge by: just show the distance
+    elseif allIn then
+        color = colors.full
+    elseif anyIn then
+        color = colors.partial
+    elseif allClose then
+        color = CLOSE_COLOR -- everything you check has a minimum range, and you're inside it
+    else
+        color = colors.out
+    end
+    return color, count, longest, upper, lower
+end
+
+-- How to write a distance known to be between minR and maxB: number, prefix, middle.
+local function WriteBand(minR, maxB)
+    if OpenEnded(minR, maxB) then return minR .. "+", nil, minR + 5 end
+    local middle = (minR + maxB) / 2
+    if db.readout == "band" then return minR .. "-" .. maxB, nil, middle end
+    return tostring(maxB), "within", middle
 end
 
 -- Turn this tick's range checks into fill, colour, text and notches.
@@ -1417,50 +1511,31 @@ local function UpdateArc()
 
     if db.arcUnlocked then
         arc.goalAlpha = 1
-        SetArcGoal(0.55, PARTIAL_COLOR, "Drag to move")
-        DrawNotches(ArcScale(0))
+        SetGoal(arc, 0.55, PARTIAL_COLOR, "Drag to move")
+        DrawNotches(arc, Bar(probes), probes)
         return
     end
 
-    if db.combatOnly and UnitAffectingCombat and not UnitAffectingCombat("player") then
+    if db.show == "combat" and UnitAffectingCombat and not UnitAffectingCombat("player") then
         arc.goalAlpha = 0
         return
     end
 
     -- What the spells on your bars say: which reach, and the tightest band they give.
-    local maxR, upper, count, anyIn = 0, nil, 0, false
-    for r, inRange in pairs(probes) do
-        count = count + 1
-        if r > maxR then maxR = r end
-        if inRange then
-            anyIn = true
-            if not upper or r < upper then upper = r end
-        end
-    end
-    -- Everything reaches, ignoring spells that are only out of range because you're
-    -- too close (a minimum range, like Charge in melee): if a shorter-range spell
-    -- reaches, a longer one saying "out of range" must be a minimum-range miss.
-    local allIn = true
-    for r, inRange in pairs(probes) do
-        if not inRange and not (upper and upper < r) then allIn = false end
-    end
-    local lower -- the closest spell that's still out of range
-    for r, inRange in pairs(probes) do
-        if not inRange and (not upper or r < upper) and (not lower or r > lower) then lower = r end
-    end
+    local color, count, maxR, upper, lower = Judge(probes, sense.allClose)
 
     -- The library's estimate is usually much tighter (a few yards wide).
     local libMin, libMax = sense.min, sense.max
     local nothingToCheck = count == 0 and not sense.exact and (not libMin or not sense.hostile)
 
     if not sense.exists or sense.skip or nothingToCheck then
-        if db.targetOnly then
+        if db.show ~= "always" then
             arc.goalAlpha = 0
         else
             -- Always-on: keep it on screen, empty, with your custom notches.
             arc.goalAlpha = 1
-            SetArcGoal(-0.05, IDLE_COLOR, sense.exists and "--" or "No target", nil, sense.exists and "yd" or nil)
-            DrawNotches(ArcScale(0))
+            SetGoal(arc, -0.05, IDLE_COLOR, sense.exists and "--" or "No target", nil, sense.exists and "yd" or nil)
+            DrawNotches(arc, Bar(probes), probes)
         end
         return
     end
@@ -1480,36 +1555,42 @@ local function UpdateArc()
         if not minR then
             if upper then minR, maxB = lower or 0, upper else minR = maxR end
         end
-        if OpenEnded(minR, maxB) then
-            distance = minR + 5
-            number = minR .. "+"
-        else
-            distance = (minR + maxB) / 2
-            if db.readout == "band" then
-                number = minR .. "-" .. maxB
-            else
-                number, prefix = tostring(maxB), "within"
-            end
-        end
+        number, prefix, distance = WriteBand(minR, maxB)
     end
 
-    local partial, full = Palette()
-    local color
-    if count == 0 then
-        color = NEUTRAL_COLOR -- nothing to judge by: just show the distance
-    elseif allIn then
-        color = full
-    elseif anyIn then
-        color = partial
-    elseif sense.allClose then
-        color = CLOSE_COLOR -- everything you check has a minimum range, and you're inside it
+    local bar = Bar(probes)
+    SetGoal(arc, RangeToFill(distance, bar), color, number, prefix, "yd")
+    DrawNotches(arc, bar, probes)
+end
+
+-- Draw the options preview as if the target were this many yards away.
+-- spells: list of { minR, maxR }.
+local PREVIEW_BANDS = { 0, 5, 8, 10, 15, 20, 25, 28, 30, 35, 40, 45, 60, 80, 100 }
+local previewRanges = {}
+local function UpdatePreview(f, yards, spells)
+    wipe(previewRanges)
+    local anyFar = false
+    for _, spell in ipairs(spells) do
+        local minR, maxR = spell.minR, spell.maxR > 0 and spell.maxR or MELEE_RANGE
+        local reaches = yards <= maxR and yards >= minR
+        if yards > maxR then anyFar = true end
+        local r = math.floor(maxR + 0.5)
+        if previewRanges[r] == nil then previewRanges[r] = reaches else previewRanges[r] = previewRanges[r] and reaches end
+    end
+    local number, prefix
+    if db.readout == "estimate" then
+        number = "~" .. math.floor(yards + 0.5)
     else
-        color = db.color
+        local minR, maxB = PREVIEW_BANDS[#PREVIEW_BANDS], nil
+        for i = 1, #PREVIEW_BANDS - 1 do
+            if yards >= PREVIEW_BANDS[i] and yards < PREVIEW_BANDS[i + 1] then minR, maxB = PREVIEW_BANDS[i], PREVIEW_BANDS[i + 1] end
+        end
+        number, prefix = WriteBand(minR, maxB)
     end
-
-    local far = ArcScale(maxR)
-    SetArcGoal(RangeToFill(distance, far), color, number, prefix, "yd")
-    DrawNotches(far)
+    local bar = Bar(previewRanges)
+    f.goalAlpha = 1
+    SetGoal(f, RangeToFill(yards, bar), (Judge(previewRanges, not anyFar)), number, prefix, "yd")
+    DrawNotches(f, bar, previewRanges)
 end
 
 ---------------------------------------------------------------------------
@@ -1549,6 +1630,7 @@ local function Tick()
         return
     end
 
+    local mark = db.style ~= "off"
     local markAll = charDb.spellMode ~= "chosen" or charDb.markAll
     for i = 1, #buttons do
         local button = buttons[i]
@@ -1557,9 +1639,8 @@ local function Tick()
 
         if inRange == false and (counts or markAll) then
             outOfRange[button] = true
-        else
-            Unmark(button)
         end
+        if not mark or not outOfRange[button] then Unmark(button) end
 
         if counts and (ButtonNeedsRange(button) or (charDb.spellMode == "chosen" and ButtonChosen(button))) then
             local r = ButtonMaxRange(button)
@@ -1587,10 +1668,12 @@ local function Tick()
         if ButtonCounts(button) then
             if close then anyClose = true else anyFar = true end
         end
-        local mark = close and db.markClose and close or "far"
-        if marked[button] and marked[button] ~= mark then RestoreButton(button) end
-        marked[button] = mark
-        MarkButton(button) -- re-applied every tick as well as on the icon hooks, belt and braces
+        if mark then
+            local kind = close and db.markClose and close or "far"
+            if marked[button] and marked[button] ~= kind then RestoreButton(button) end
+            marked[button] = kind
+            MarkButton(button) -- re-applied every tick as well as on the icon hooks, belt and braces
+        end
     end
     sense.allClose = anyClose and not anyFar
     UpdateArc()
@@ -1603,7 +1686,7 @@ end
 local function Refresh()
     if RC.panel then RC.panel.Refresh() end
     if arc then
-        ApplyIndicatorStyle()
+        ApplyIndicatorStyle(arc)
         PlaceArc()
         arc:EnableMouse(db.arcUnlocked)
         if db.arcUnlocked then arc.bg:Show() else arc.bg:Hide() end
@@ -1625,14 +1708,42 @@ local function SetEnabled(on)
     Refresh()
 end
 
-local function SetColor(r, g, b)
-    db.color = { r = r, g = g, b = b }
+-- which: "out", "partial" or "full". Changing a colour makes the set your own,
+-- starting from the colours you can see.
+local function SetOwnColor(which, r, g, b)
+    if db.colorSet ~= "own" then
+        local now = Colors()
+        db.ownColors = { out = CopyColor(now.out), partial = CopyColor(now.partial), full = CopyColor(now.full) }
+        db.colorSet = "own"
+    end
+    db.ownColors[which] = { r = r, g = g, b = b }
     Refresh() -- marked buttons pick the new colour up on the next tick
 end
 
-local function SetColorBlind(on)
-    db.colorBlind = on and true or false
-    db.color = CopyColor(db.colorBlind and SAFE_OUT_COLOR or DEFAULT_COLOR)
+local function SetColorSet(key)
+    if COLOR_SET_INFO[key] then db.colorSet = key end
+    Refresh()
+end
+
+local function SetShow(key)
+    if SHOW_INFO[key] then db.show = key end
+    Refresh()
+end
+
+-- The bar's ends, in yards. Pushing one end into the other moves the other along.
+local function SetBar(far, near)
+    local movedNear = near ~= charDb.barNear
+    far = math.max(BAR_FAR_MIN, math.min(BAR_FAR_MAX, math.floor(far + 0.5)))
+    near = math.max(0, math.min(BAR_NEAR_MAX, math.floor(near + 0.5)))
+    if far - near < BAR_SHORTEST then
+        if movedNear then far = near + BAR_SHORTEST else near = math.max(0, far - BAR_SHORTEST) end
+    end
+    charDb.barFar, charDb.barNear, charDb.barOwn = far, near, true
+    Refresh()
+end
+
+local function SetBarOwn(on)
+    charDb.barOwn = on and true or false
     Refresh()
 end
 
@@ -1644,18 +1755,26 @@ end
 
 local function SetOption(key, on)
     db[key] = on and true or false
-    if key == "arcEnabled" and not db.arcEnabled then db.arcUnlocked = false end
     Refresh()
 end
 
+-- One of the four styles, or "off".
 local function SetIndicator(key)
-    if INDICATOR_INFO[key] then db.indicator = key end
+    if INDICATOR_INFO[key] then
+        db.indicator, db.arcEnabled = key, true
+    elseif key == "off" then
+        db.arcEnabled, db.arcUnlocked = false, false
+    end
     Refresh()
 end
 
-local function ChangeArcScale(delta)
-    local s = math.floor((db.arcScale + delta) * 10 + 0.5) / 10
-    db.arcScale = math.max(0.6, math.min(2, s))
+local function SetArcScale(scale)
+    db.arcScale = math.max(0.6, math.min(2, math.floor(scale * 20 + 0.5) / 20))
+    Refresh()
+end
+
+local function SetUnlocked(on)
+    db.arcUnlocked = on and true or false
     Refresh()
 end
 
@@ -1694,7 +1813,7 @@ local function ResetToDefaults()
     ResetAll()
     db.enabled = true
     db.style = "tint"
-    db.color = CopyColor(DEFAULT_COLOR)
+    db.colorSet = "standard" -- your own colours are kept for if you switch back
     db.arcEnabled = true
     db.arcUnlocked = false
     db.arcScale = 1
@@ -1702,37 +1821,38 @@ local function ResetToDefaults()
     db.autoNotches = true
     db.notchLabels = true
     db.indicator = "arc"
-    db.targetOnly = true
-    db.combatOnly = false
+    db.show = "target"
     db.markClose = true
-    db.colorBlind = false
     db.readout = "within"
+    charDb.barFar, charDb.barNear, charDb.barOwn = 40, 0, false
     Refresh()
 end
 
 -- Create the on-screen indicator (needs the settings, so not until they've loaded).
-local function StartIndicator() arc = CreateArc() end
+local function StartIndicator() arc = CreateIndicator() end
 
 ---------------------------------------------------------------------------
 -- Shared with Options.lua and Events.lua
 ---------------------------------------------------------------------------
 
 for name, value in pairs({
-    AddNotch = AddNotch, ApplyOutOfRange = ApplyOutOfRange, ButtonChosen = ButtonChosen,
-    ButtonInRange = ButtonInRange, ButtonNeedsRange = ButtonNeedsRange,
-    ButtonPositionKey = ButtonPositionKey, ButtonSlot = ButtonSlot, ButtonSpellId = ButtonSpellId,
-    ChangeArcScale = ChangeArcScale, ClearDecor = ClearDecor,
-    DEFAULT_COLOR = DEFAULT_COLOR, ForgetSpells = ForgetSpells, ICON_PATH = ICON_PATH,
-    INDICATORS = INDICATORS, INDICATOR_INFO = INDICATOR_INFO, IsLABButton = IsLABButton,
-    LoadSettings = LoadSettings, MAX_CUSTOM_NOTCHES = MAX_CUSTOM_NOTCHES, MakeDecor = MakeDecor,
-    PREVIEW_ICON = PREVIEW_ICON, READOUTS = READOUTS, READOUT_INFO = READOUT_INFO, Refresh = Refresh,
-    RemoveNotch = RemoveNotch, ResetArcPosition = ResetArcPosition, ResetEstimate = ResetEstimate,
-    ResetToDefaults = ResetToDefaults, SAFE_OUT_COLOR = SAFE_OUT_COLOR, STYLES = STYLES,
-    STYLE_INFO = STYLE_INFO, ScanButtons = ScanButtons, SenseTarget = SenseTarget, SetColor = SetColor, SetColorBlind = SetColorBlind,
-    SetEnabled = SetEnabled, SetIndicator = SetIndicator, SetOption = SetOption, SetReadout = SetReadout,
-    SetStyle = SetStyle, SlotMacroSpells = SlotMacroSpells, SlotSpell = SlotSpell,
-    SpellDetails = SpellDetails, SpellHasRangeFn = SpellHasRangeFn, SpellKey = SpellKey, Tick = Tick,
-    ToggleNotch = ToggleNotch, UPDATE_INTERVAL = UPDATE_INTERVAL, UpdateArc = UpdateArc, buttons = buttons,
-    marked = marked, sense = sense,
-    StartIndicator = StartIndicator,
+    AddNotch = AddNotch, ApplyIndicatorStyle = ApplyIndicatorStyle, ApplyOutOfRange = ApplyOutOfRange,
+    BAR_FAR_MAX = BAR_FAR_MAX, BAR_FAR_MIN = BAR_FAR_MIN, BAR_NEAR_MAX = BAR_NEAR_MAX,
+    ButtonChosen = ButtonChosen, ButtonInRange = ButtonInRange, ButtonNeedsRange = ButtonNeedsRange,
+    ButtonPositionKey = ButtonPositionKey, buttons = buttons, ButtonSlot = ButtonSlot,
+    ButtonSpellId = ButtonSpellId, ClearDecor = ClearDecor, COLOR_SET_INFO = COLOR_SET_INFO,
+    COLOR_SETS = COLOR_SETS, Colors = Colors, CreateIndicator = CreateIndicator, ForgetSpells = ForgetSpells,
+    ICON_PATH = ICON_PATH, INDICATOR_INFO = INDICATOR_INFO, INDICATORS = INDICATORS, IsLABButton = IsLABButton,
+    LoadSettings = LoadSettings, MakeDecor = MakeDecor, marked = marked,
+    MAX_CUSTOM_NOTCHES = MAX_CUSTOM_NOTCHES, PREVIEW_ICON = PREVIEW_ICON, READOUT_INFO = READOUT_INFO,
+    READOUTS = READOUTS, Refresh = Refresh, RemoveNotch = RemoveNotch, ResetArcPosition = ResetArcPosition,
+    ResetEstimate = ResetEstimate, ResetToDefaults = ResetToDefaults, ScanButtons = ScanButtons, sense = sense,
+    SenseTarget = SenseTarget, SetArcScale = SetArcScale, SetBar = SetBar, SetBarOwn = SetBarOwn,
+    SetColorSet = SetColorSet, SetEnabled = SetEnabled, SetIndicator = SetIndicator, SetOption = SetOption,
+    SetOwnColor = SetOwnColor, SetReadout = SetReadout, SetShow = SetShow, SetStyle = SetStyle,
+    SetUnlocked = SetUnlocked, SHOW_INFO = SHOW_INFO, SHOWS = SHOWS, SlotMacroSpells = SlotMacroSpells,
+    SlotSpell = SlotSpell, SpellDetails = SpellDetails, SpellHasRangeFn = SpellHasRangeFn, SpellKey = SpellKey,
+    StartIndicator = StartIndicator, STYLE_INFO = STYLE_INFO, STYLES = STYLES, Tick = Tick,
+    ToggleNotch = ToggleNotch, UPDATE_INTERVAL = UPDATE_INTERVAL, UpdateArc = UpdateArc,
+    UpdatePreview = UpdatePreview,
 }) do RC[name] = value end

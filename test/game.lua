@@ -37,9 +37,10 @@ local function called() CALLS = CALLS + 1 end
 local function attackable() return TARGET == "enemy" or TARGET == "corpse" end
 
 -- frames
-frames = {}
+frames, objects = {}, {}
 local function newObj(kind, parent)
   local o = { _scripts = {}, _shown = true, _text = "", _kind = kind, _parent = parent, _points = {}, _h = 0, _w = 0 }
+  objects[#objects + 1] = o
   return setmetatable(o, { __index = function(t, k)
     local m = {
       SetScript = function(s, n, f) s._scripts[n] = f end, GetScript = function(s, n) return s._scripts[n] end,
@@ -65,7 +66,11 @@ local function newObj(kind, parent)
       SetTexture = function(s, x) s._texture = x end,
       SetDesaturated = function(s, on) s._grey = on and true or false end,
       SetAlpha = function(s, a) s._alpha = a end,
-      GetName = function(s) return s._name end, IsOwned = function() return false end,
+      GetName = function(s) return s._name end, GetFrameLevel = function() return 1 end,
+      SetScale = function(s, x) s._scale = x end,
+      SetMinMaxValues = function(s, a, b) s._min, s._max = a, b end,
+      SetValue = function(s, v) v = math.max(s._min, math.min(s._max, v)); s._value = v; if s._scripts.OnValueChanged then s._scripts.OnValueChanged(s, v) end end,
+      GetValue = function(s) return s._value end, IsOwned = function() return false end,
     }
     if m[k] then return m[k] end
     if type(k) ~= "string" or not k:match("^%u") or k == "RangeCheck" then return nil end
@@ -183,7 +188,7 @@ function start(savedAccount, savedCharacter)
   end
   for _, f in ipairs(frames) do if f._scripts.OnEvent and not rawget(f, "target") then driver = f end end
   event("ADDON_LOADED", "RangeCheck")
-  for _, f in ipairs(frames) do if rawget(f, "layers") then arc = f end end
+  for _, f in ipairs(frames) do if rawget(f, "layers") then arc = arc or f end end -- the first; the other is the preview
   event("PLAYER_LOGIN")
 end
 function event(name, arg) driver._scripts.OnEvent(driver, name, arg) end
@@ -204,8 +209,10 @@ function look(slot) -- how a button is marked: "normal", "red", "grey 8+" ...
   if d.text._shown then return (b.icon._grey and "grey " or "") .. d.text._text end
   return NAMES[b.icon._rgb or ""] or "normal"
 end
-function control(label) for _, f in ipairs(frames) do if (rawget(f, "label") and f.label._text == label) or (f._kind == "Button" and f._text == label) then return f end end end
-function click(label, on) local f = control(label) or error("no control: " .. label); if on ~= nil then f:SetChecked(on) end f._scripts.OnClick(f) end
-function listed() local t = {}
+local function within(f, page) while f do if f == page then return true end f = f._parent end end
+function control(label, page) for _, f in ipairs(frames) do if (not page or within(f, page)) and ((rawget(f, "label") and type(f.label) == "table" and f.label._text == label) or (f._kind == "Button" and f._text == label)) then return f end end end
+function click(label, on, page) local f = control(label, page) or error("no control: " .. label); if on ~= nil then f:SetChecked(on) end f._scripts.OnClick(f) end
+function listed() local t, mode = {}, RangeCheckCharDB.spellMode
+  RangeCheckCharDB.spellMode = "chosen"; RC.panel.Refresh(); RangeCheckCharDB.spellMode = mode
   for _, f in ipairs(frames) do if rawget(f, "entry") and f._shown then t[#t + 1] = f.entry.name end end
   table.sort(t); return table.concat(t, ", ") end

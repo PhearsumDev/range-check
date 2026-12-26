@@ -34,9 +34,9 @@ for _, style in ipairs({ "tint", "border", "dim", "range" }) do
   check(style .. ": then clean", look(2) == "normal" and not buttonAt[2].icon._grey and buttonAt[2].icon._alpha == 1 and not buttonAt[2].RangeCheck.border._shown)
 end
 RC.SetStyle("tint")
-click("Show \"too close\" separately", false); at(3)
+click("Show \"too close\" in grey, with the range the spell needs", false); at(3)
 check("switched off: too close is red again", look(2), "red")
-click("Show \"too close\" separately", true)
+click("Show \"too close\" in grey, with the range the spell needs", true)
 
 -- when the distance library can't answer (as in some dungeons)
 LIB_BROKEN = true
@@ -53,14 +53,45 @@ check("band", readout(), "20-25 yd")
 RC.SetReadout("estimate"); SPEED = 7
 DIST = 44; tick(2)
 for _ = 1, 30 do DIST = DIST - 0.77; tick() end
-local shown = tonumber(readout():match("~(%d+)"))
-check("estimate stays within 2 yd while running in", shown ~= nil and math.abs(shown - DIST) <= 2)
+local guess = tonumber(readout():match("~(%d+)"))
+check("estimate stays within 2 yd while running in", guess ~= nil and math.abs(guess - DIST) <= 2)
 RC.SetReadout("within"); SPEED = 0
 
 -- colour-blind colours
-click("Colour-blind friendly", true)
+click("Colour-blind")
 at(50) check("colour-blind: out of range is orange", colour() .. " " .. look(1), "orange orange")
 at(29) check("colour-blind: some reach is white", colour(), "white")
 at(3) check("colour-blind: all reach is blue", colour(), "blue")
-click("Colour-blind friendly", false)
+click("Standard")
 at(50) check("and back to red", colour(), "red")
+
+-- your own colours survive trying another set
+RC.SetOwnColor("out", 0.2, 0.9, 0.9); tick()
+check("changing a colour makes the set your own", RangeCheckDB.colorSet, "own")
+click("Colour-blind"); click("My own"); tick()
+check("your colour is still there", buttonAt[1].icon._rgb .. " " .. colour(), "0.20,0.90,0.90 0.20,0.90,0.90")
+check("the others started from what you could see", RangeCheckDB.ownColors.full.g, 0.73)
+click("Standard")
+
+-- marking switched off: buttons left alone, the indicator carries on
+RC.SetStyle("off"); at(50)
+check("off: button left alone", look(1), "normal")
+check("off: indicator still works", colour(), "red")
+at(3) check("off: no too close either", look(2), "normal")
+RC.SetStyle("tint")
+
+-- the bar's ends
+local function filled() return math.floor(arc.goal * 100 + 0.5) end
+at(22) check("automatic: runs to 48 yd with 30 yd spells", filled(), 53)
+RC.SetBar(40, 0); at(22) check("40 to 0", filled(), 44)
+at(50) check("past the far end: just a sliver", filled(), 4)
+RC.SetBar(10, 0); at(6) check("10 to 0, for melee", filled(), 35)
+RC.SetBar(30, 10); at(8) check("closer than the near end: full", filled(), 100)
+RC.SetBar(30, 28); check("ends stay 5 yd apart, near pushing far", RangeCheckCharDB.barFar .. " " .. RangeCheckCharDB.barNear, "33 28")
+RC.SetBar(10, 28); check("ends stay 5 yd apart, far pushing near", RangeCheckCharDB.barFar .. " " .. RangeCheckCharDB.barNear, "10 5")
+RC.SetBar(500, 0); check("no further than 100", RangeCheckCharDB.barFar, 100)
+RC.SetBar(28, 0); at(22)
+local shown = 0
+for _, t in ipairs(arc.layers.arc.ticks) do if t._shown then shown = shown + 1 end end
+check("notches past the end are left out (25 and 5 stay, 30 goes)", shown, 2)
+RC.SetBarOwn(false)

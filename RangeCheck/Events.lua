@@ -74,7 +74,7 @@ driver:SetScript("OnEvent", function(self, event, arg1)
     elseif event == "SPELLS_CHANGED" or event == "UPDATE_MACROS" or event == "ACTIONBAR_SLOT_CHANGED" then
         ForgetSpells()
     elseif event == "PLAYER_REGEN_DISABLED" then
-        RC.EndPickMode(true)
+        RC.CombatStarted()
     elseif event == "PLAYER_REGEN_ENABLED" then
         RC.AfterCombat()
     end
@@ -90,7 +90,8 @@ local function PrintDebug()
     local version = meta and meta(ADDON, "Version") or "?"
     local build, number, _, toc = GetBuildInfo()
     print("|cffff4040RangeCheck|r " .. version .. ", game " .. tostring(build) .. " (" .. tostring(number) .. ", " .. tostring(toc) .. ")")
-    print("  style " .. db.style .. ", indicator " .. db.indicator .. ", distance as " .. db.readout ..
+    print("  buttons " .. db.style .. ", indicator " .. (db.arcEnabled and db.indicator or "off") .. " (" .. db.show ..
+        ", bar " .. (charDb.barOwn and charDb.barFar .. "-" .. charDb.barNear or "auto") .. "), distance as " .. db.readout ..
         ", spells " .. charDb.spellMode .. (charDb.markAll and " (mark all)" or "") .. ", " .. #buttons .. " buttons found")
     RC.SenseTarget()
     if not sense.exists then
@@ -116,7 +117,10 @@ SLASH_RANGECHECK1 = "/rangecheck"
 SlashCmdList.RANGECHECK = function(msg)
     msg = strlower(strtrim(msg or ""))
     if msg == "nameplate" then msg = "pips" end
-    if STYLE_INFO[msg] then
+    if msg == "on" or msg == "off" then
+        RC.SetEnabled(msg == "on")
+        print("|cffff4040RangeCheck|r: " .. msg)
+    elseif STYLE_INFO[msg] then
         SetStyle(msg)
         print("|cffff4040RangeCheck|r: button style set to " .. msg)
     elseif INDICATOR_INFO[msg] then
