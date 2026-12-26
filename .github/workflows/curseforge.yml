@@ -49,18 +49,19 @@ jobs:
             exit 1
           fi
 
-          # Turn the TOC's Interface numbers into CurseForge game versions
+          # Turn the TOC's Interface numbers into CurseForge game versions. Range Check
+          # is only offered for Forever there.
           ids=""
           for i in $(sed -n 's/^## Interface: *//p' "$ADDON/$ADDON.toc" | tr -d '\r' | tr ',' ' '); do
             case $i in
-              11???) type=67408 ;;  # Classic Era
+              11???) echo "$i is Classic Era, so it's left out"; continue ;;
               16???) type=88568 ;;  # Forever
               20???) type=73246 ;;  # Burning Crusade
               30???) type=73713 ;;  # Wrath
               380??) type=81212 ;;  # Titan Reforged
               40???) type=77522 ;;  # Cataclysm
               50???) type=79434 ;;  # Mists
-              *) type=517 ;;        # Retail
+              *) echo "$i is retail, so it's left out"; continue ;;
             esac
             name="$((i / 10000)).$((i / 100 % 100)).$((i % 100))"
             id=$(jq -r --arg n "$name" --argjson t "$type" \
