@@ -1,0 +1,18 @@
+## Interface: 11509, 16001, 120105, 120107
+## Title: RangeCheck
+## Notes: Marks action buttons whose spell can't reach your current target.
+## Author: Nick
+## Version: 1.12.0
+## IconTexture: Interface\AddOns\RangeCheck\Media\icon
+## AddonCompartmentFunc: RangeCheck_OpenOptions
+## OptionalDeps: Bartender4, Dominos, ElvUI
+## SavedVariables: RangeCheckDB
+## SavedVariablesPerCharacter: RangeCheckCharDB
+## X-Embeds: LibStub, LibRangeCheck-3.0
+
+Libs\LibStub\LibStub.lua
+Libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
+
+RangeCheck.lua
+Options.lua
+Events.lua

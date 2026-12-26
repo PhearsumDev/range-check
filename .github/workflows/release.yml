@@ -1,0 +1,26 @@
+# Publish a release on the website with a new tag like v1.12.0 (or just push the
+# tag), and this fills in the notes from the changelog and attaches the zip.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version and build the zip
+        run: bash tools/build.sh "${GITHUB_REF_NAME#v}"
+      - name: Publish
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "Range Check $v" --notes-file notes.md
+            gh release upload "$GITHUB_REF_NAME" "RangeCheck-$v.zip" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "RangeCheck-$v.zip" --title "Range Check $v" --notes-file notes.md
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

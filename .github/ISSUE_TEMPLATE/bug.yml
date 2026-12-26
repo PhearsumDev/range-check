@@ -1,0 +1,26 @@
+name: Something's wrong
+description: RangeCheck isn't doing what it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What happened, what you expected, and which spell or button it was. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: debug
+    attributes:
+      label: What /rangecheck debug says
+      description: Target something, type /rangecheck debug, and copy or screenshot what it prints.
+  - type: textarea
+    id: macro
+    attributes:
+      label: The macro, if it's a macro button
+      description: Paste the whole macro, including the #showtooltip line.
+  - type: textarea
+    id: others
+    attributes:
+      label: Other addons and errors
+      description: Your action bar addon (Bartender4, Dominos, ElvUI), and the text of any Lua error.
